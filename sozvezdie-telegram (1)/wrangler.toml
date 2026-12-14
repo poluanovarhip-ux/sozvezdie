@@ -1,0 +1,17 @@
+name = "sozvezdie"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+
+[[kv_namespaces]]
+binding = "LIMITS"
+id = "ВСТАВЬ_ID_ИЗ_ШАГА_3"
+
+[triggers]
+crons = ["*/15 * * * *"]
+
+[vars]
+DAILY_LIMIT = "30"

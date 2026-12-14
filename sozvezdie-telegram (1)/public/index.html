@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>body{margin:0}[hidden]{display:none}</style>
+<title>Созвездие привычек</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap">
+<style>
+/* layout: одна колонка; золото только для прогресса и главного действия, созвездие — главный объект */
+:root{color-scheme:dark;--bg:#090b12;--card:#10131d;--line:rgba(226,205,160,.13);--track:#1d212e;--fg:#f3efe6;--mute:#9a98a3;--acc:#d9bd85;--ink:#1c1405;
+--body:#d98a8f;--money:#dcb86a;--mind:#8fb4dc;--will:#ab9bd6;--love:#82c3ad;
+--d:'Onest',system-ui,sans-serif;--f:'Onest',system-ui,sans-serif}
+body{background:radial-gradient(120% 60% at 50% 0,#151a2b 0,var(--bg) 60%) fixed,var(--bg);color:var(--fg);font:14px/1.5 var(--f);-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box}
+main{max-width:480px;margin:0 auto;padding-left:max(18px,env(safe-area-inset-left,0px));padding-right:max(18px,env(safe-area-inset-right,0px));padding-block:24px 112px;display:flex;flex-direction:column;gap:18px}
+h1,h2{font-family:var(--d);margin:0;text-wrap:balance;font-weight:600;letter-spacing:-.02em;line-height:1.2}h1{font-size:25px}h2{font-size:18px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:rgba(255,255,255,.025);border:1px solid var(--line);border-radius:999px;padding:9px 16px;font-weight:600;transition:border-color .2s,transform .1s}
+button:hover{border-color:var(--acc)}button:active{transform:scale(.97)}
+button:focus-visible,input:focus-visible,select:focus-visible,canvas:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.pri{background:linear-gradient(135deg,#f0ddb2,#c9a666);border-color:transparent;color:var(--ink);font-weight:700;padding:11px 22px;box-shadow:0 8px 24px -10px rgba(217,189,133,.6)}
+.card{background:linear-gradient(160deg,rgba(255,255,255,.045),rgba(255,255,255,.012) 45%),var(--card);border:1px solid var(--line);border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:12px;box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 18px 40px -28px #000}
+.hero{padding-top:22px;border-color:rgba(226,205,160,.24)}
+.focus{background:radial-gradient(90% 120% at 100% 0,rgba(217,189,133,.16),transparent 60%),var(--card);border-color:rgba(226,205,160,.4)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.mute{color:var(--mute);font-size:12.5px}
+.cap{color:var(--acc);font-size:10.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
+.num{font-variant-numeric:tabular-nums lining-nums}
+.level{font-size:34px;font-variant-numeric:lining-nums}
+.ring{width:52px;height:52px;flex:none;border-radius:50%;background:conic-gradient(var(--acc) calc(var(--p)*1%),var(--track) 0);display:grid;place-items:center}
+.ring b{width:44px;height:44px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-size:12px}
+.streak{display:flex;align-items:center;gap:7px;color:var(--acc);white-space:nowrap}
+.bar{height:4px;border-radius:4px;background:var(--track);overflow:hidden}.bar i{display:block;height:100%;border-radius:4px;background:var(--c,var(--acc));transition:width .5s}
+input[type=range]{accent-color:var(--acc)}
+canvas{display:block;width:100%;touch-action:pan-y;cursor:grab}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;text-align:center}
+.week div{border:1px solid transparent;border-radius:999px;padding:9px 6px;display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--mute)}
+.week b{font:600 16px/1 var(--d);color:var(--fg);font-variant-numeric:lining-nums}
+.week .on{border-color:rgba(226,205,160,.45);background:rgba(217,189,133,.08)}.week .bar{height:2px}
+.task{display:flex;align-items:center;gap:14px;padding:12px 0;border-top:1px solid var(--line)}
+.task div{flex:1;min-width:0;overflow-wrap:anywhere}.task b{font-weight:600}.task.done b{text-decoration:line-through;color:var(--mute)}
+.chk{width:28px;height:28px;flex:none;border-radius:50%;border:1.5px solid var(--c);padding:0;background:none}
+.done .chk{background:var(--c);color:var(--bg);font-weight:700}
+.del{background:none;border:0;color:var(--mute);padding:6px;opacity:.6}
+form{display:flex;flex-wrap:wrap;gap:8px}
+input,select{background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:14px;padding:11px 14px;min-width:0}
+select{background:var(--bg)}
+form input{flex:1 1 100%}form select{flex:1}
+nav{position:fixed;left:max(10px,env(safe-area-inset-left,0px));right:max(10px,env(safe-area-inset-right,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));max-width:460px;margin:0 auto;background:rgba(16,19,29,.82);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--line);border-radius:28px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding:6px;z-index:5;box-shadow:0 16px 40px -16px #000}
+nav button{border:0;background:none;color:var(--mute);font-size:10px;font-weight:600;padding:8px 0 6px;display:flex;flex-direction:column;align-items:center;gap:4px;border-radius:22px}
+nav svg{width:21px;height:21px}
+nav button[aria-current=page]{background:rgba(217,189,133,.11);color:var(--acc)}
+.say{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:18px 18px 18px 6px;padding:11px 14px;align-self:flex-start;max-width:90%;white-space:pre-wrap;overflow-wrap:anywhere}
+.say.me{align-self:flex-end;background:rgba(217,189,133,.14);border-radius:18px 18px 6px 18px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+label.task input{width:20px;height:20px;flex:none;accent-color:var(--c)}
+input[type=time]{width:auto}
+button:disabled,input:disabled{opacity:.5;cursor:default}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav id="nav"></nav>
+<script>
+const S=[['body','Тело'],['money','Финансы'],['mind','Интеллект'],['will','Дисциплина'],['love','Отношения']];
+const SN=Object.fromEntries(S), col=k=>getComputedStyle(document.documentElement).getPropertyValue('--'+k).trim();
+const key=(o=0)=>{const d=new Date();d.setDate(d.getDate()+o);return d.toLocaleDateString('sv')};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const TASKS=[['Записать короткое видео','money',20,25],['Силовая тренировка','body',40,35],['10 страниц книги','mind',15,15],['План на завтра','will',5,10],['Прогулка 30 минут','body',30,15],['Позвонить близким','love',10,15]];
+function fresh(demo){
+ const s={demo,v2:1,planned:{},name:'',chat:[],tasks:TASKS.map((t,i)=>({id:i+1,title:t[0],s:t[1],min:t[2],xp:t[3]})),done:{},start:key(demo?-37:0)};
+ if(demo)for(let o=-37;o<0;o++){s.done[key(o)]=s.tasks.filter((t,i)=>(o*o+i*5)%7<(t.s=='love'?1:5)).map(t=>({id:t.id,s:t.s,xp:t.xp}))}
+ return s}
+let first=false;try{first=!localStorage.getItem('szv1')}catch(e){}
+let st;try{st=JSON.parse(localStorage.getItem('szv1'))}catch(e){}
+if(!st||!st.tasks)st=fresh(false);
+if(st.demo&&!st.v2){const o=st;st=fresh(false);st.name=o.name;st.rem=o.rem}
+st.v2=1;st.planned=st.planned||{};
+if(!Array.isArray(st.chat))st.chat=[];
+const save=()=>{try{localStorage.setItem('szv1',JSON.stringify(st))}catch(e){};clearTimeout(syncT);syncT=setTimeout(sync,800)};
+let syncT,synced='',remMsg='';
+const log=d=>st.done[d]||[];
+const all=()=>Object.values(st.done).flat();
+const total=()=>all().reduce((a,x)=>a+x.xp,0);
+const lvl=()=>Math.floor(total()/225)+1;
+const sxp=k=>all().filter(x=>x.s==k).reduce((a,x)=>a+x.xp,0);
+const slv=k=>Math.floor(sxp(k)/100)+1;
+const streak=()=>{let n=log(key()).length?1:0;for(let o=-1;log(key(o)).length;o--)n++;return n};
+const count=(k,days,shift=0)=>{let n=0;for(let i=0;i<days;i++)n+=log(key(-i-shift)).filter(x=>x.s==k).length;return n};
+
+const acts=k=>preview?preview*9:all().filter(x=>x.s==k).length;
+const shared=(a,b)=>preview?preview:Object.values(st.done).filter(l=>l.some(x=>x.s==a)&&l.some(x=>x.s==b)).length;
+/* созвездие: пять лучей, длина и число звёзд зависят от уровня сферы */
+let rot=.6,tilt=.45,zoom=1,spin=!matchMedia('(prefers-reduced-motion: reduce)').matches,preview=0,cv;
+const rnd=i=>{const x=Math.sin(i*91.7)*43758.5;return x-Math.floor(x)};
+function draw(){
+ if(!cv||!cv.isConnected)return;
+ const w=cv.clientWidth,h=+cv.dataset.h,r=devicePixelRatio||1;
+ if(cv.width!=Math.round(w*r)){cv.width=w*r;cv.height=h*r}
+ const g=cv.getContext('2d');g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);g.globalCompositeOperation='lighter';g.lineWidth=.7;
+ const halo=g.createRadialGradient(w/2,h/2,0,w/2,h/2,Math.min(w,h)*.55);halo.addColorStop(0,'rgba(217,189,133,.20)');halo.addColorStop(.5,'rgba(120,140,200,.07)');halo.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=halo;g.fillRect(0,0,w,h);
+ const R=Math.min(w,h)*.5*zoom;
+ const P=(x,y,z)=>{const c=Math.cos(rot),s=Math.sin(rot),X=x*c-z*s,Z=x*s+z*c,Y=y*Math.cos(tilt)-Z*Math.sin(tilt),D=y*Math.sin(tilt)+Z*Math.cos(tilt),p=2.8/(2.8+D);return[w/2+X*R*p,h/2+Y*R*p,p]};
+ const dot=(p,size,c)=>{g.fillStyle=c;g.globalAlpha=.18;g.beginPath();g.arc(p[0],p[1],size*p[2]*3,0,7);g.fill();g.globalAlpha=1;g.beginPath();g.arc(p[0],p[1],size*p[2],0,7);g.fill()};
+ const line=(a,b,c,al)=>{g.strokeStyle=c;g.globalAlpha=al;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke();g.globalAlpha=1};
+ const total_=S.reduce((q,[k])=>q+acts(k),0);
+ for(let i=0;i<Math.min(110,total_*2);i++){const u=rnd(i+3)*2-1,a=rnd(i+211)*7,q=Math.sqrt(1-u*u),d=.55+rnd(i+77)*.65;dot(P(Math.cos(a)*q*d,u*d,Math.sin(a)*q*d),.35+rnd(i)*.5,col('acc'))}
+ const tips=[],rays=[];
+ S.forEach(([k],a)=>{
+  const N=acts(k),c=col(k),n=Math.min(N,60),len=.45+.7*Math.min(N/40,1),up=[-.85,.5,-.35,.85,0][a],ang=a*Math.PI*2/5;
+  let prev=[P(0,0,0)];
+  for(let i=1;i<=n;i++){
+   const t=i/n,sp=ang+t*1.4,j=.4*Math.sin(Math.PI*t);
+   const q=P(Math.cos(sp)*t*len+(rnd(a*99+i)-.5)*j,(rnd(a*57+i*3)-.5)*j*1.6+up*t*len,Math.sin(sp)*t*len+(rnd(a*13+i*7)-.5)*j);
+   line(prev[prev.length-1],q,c,.45);if(prev.length>2)line(prev[prev.length-3],q,c,.2);
+   dot(q,i==n?4:1+rnd(i+a)*1.4,c);prev.push(q);
+  }
+  rays[a]=prev;if(n)tips.push(prev[n]);
+ });
+ /* мосты: дни, когда две сферы двигались вместе */
+ for(let a=0;a<5;a++)for(let b=a+1;b<5;b++){const m=Math.min(shared(S[a][0],S[b][0]),8),A=rays[a],B=rays[b];for(let i=0;i<m;i++){const t=(i+1)/(m+1),x=A[Math.ceil(t*(A.length-1))],y=B[Math.ceil(t*(B.length-1))];if(x&&y){line(x,y,col('acc'),.12+.03*m);dot(x,1,col('acc'))}}}
+ if(tips.length>1)tips.forEach((p,i)=>line(p,tips[(i+1)%tips.length],col('mute'),.22));
+ for(const[rad,k] of[[.62,.25],[1.05,-.4]].slice(0,total_>=40?2:total_>=15?1:0)){let q;for(let i=0;i<=72;i++){const a=i*Math.PI/36,n=P(Math.cos(a)*rad,Math.sin(a)*rad*k,Math.sin(a)*rad);if(q)line(q,n,col('mute'),.18);q=n}}
+ dot(P(0,0,0),5+Math.sin(rot*6),col('fg'));
+}
+(function loop(){if(spin&&!document.hidden){rot+=.004;draw()}requestAnimationFrame(loop)})();
+function bindCanvas(){cv=document.getElementById('core');if(!cv)return;let l=null;
+ cv.onpointerdown=e=>{l=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)};
+ cv.onpointermove=e=>{if(!l)return;rot-=(e.clientX-l[0])*.01;tilt=Math.max(-1.3,Math.min(1.3,tilt+(e.clientY-l[1])*.006));l=[e.clientX,e.clientY];draw()};
+ cv.onpointerup=cv.onpointercancel=()=>l=null;
+ cv.onkeydown=e=>{if(e.key=='ArrowLeft')rot+=.15;if(e.key=='ArrowRight')rot-=.15;draw()};
+ draw()}
+/* напоминания: сервер должен знать время и что ещё не сделано */
+const snap=v=>{if(!v)return'';const[h,m]=v.split(':').map(Number),x=Math.round((h*60+m)/15)*15%1440;return String(Math.floor(x/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0')};
+const api=(path,data)=>fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:window.Telegram.WebApp.initData,...data})});
+const note=t=>{remMsg=t;const e=document.getElementById('remmsg');if(e)e.textContent=t};
+async function sync(){
+ if(!window.Telegram?.WebApp?.initData||!st.rem)return;
+ const ids=log(key()).map(x=>x.id);
+ const data={tz:Intl.DateTimeFormat().resolvedOptions().timeZone,on:st.rem.on,am:st.rem.am,pm:st.rem.pm,date:key(),goal:!!st.road,tasks:st.tasks.slice(0,20).map(t=>({title:t.title,done:ids.includes(t.id)}))};
+ const body=JSON.stringify(data);if(body==synced)return;
+ try{const res=await api('/api/sync',data);if(!res.ok)throw 0;synced=body;note(st.rem.on?'Сохранено':'Напоминания выключены')}catch(e){note('Не получилось сохранить. Открой приложение позже.')}}
+function setRem(on){
+ st.rem={am:'09:00',pm:'20:00',...st.rem,on};save();render()}
+function remind(){
+ if(!window.Telegram?.WebApp?.initData)return'';
+ const m=st.rem||{am:'09:00',pm:'20:00'};
+ return`<section class="card"><h2>Напоминания от бота</h2>${m.on?`<label class="row" for="am">Утром, список задач<input type="time" id="am" step="900" value="${m.am}"></label><label class="row" for="pm">Вечером, что осталось<input type="time" id="pm" step="900" value="${m.pm}"></label><span class="mute">Время округляется до 15 минут. Пустое поле отключает это напоминание.</span><button data-test>Прислать пробное сейчас</button><button data-rem="0">Выключить</button>`:'<button class="pri" data-rem="1">Включить напоминания</button>'}<span class="mute" id="remmsg" role="status">${remMsg}</span></section>`}
+const canvas=h=>`<canvas id="core" data-h="${h}" style="height:${h}px" tabindex="0" role="img" aria-label="Созвездие из пяти сфер, вращается пальцем или стрелками"></canvas>`;
+
+const ic=d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const NAV={fin:'<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M7 15h4"/>',today:'<rect x="4" y="5" width="16" height="15" rx="4"/><path d="M8 3v4M16 3v4M4 10h16"/>',grow:'<path d="M4 19h16M5 15l4-5 4 3 6-8"/>',ai:'<path d="M12 3l2 6 6 2-6 2-2 8-2-8-6-2 6-2z"/>',core:'<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-25 12 12)"/>',me:'<circle cx="12" cy="8" r="4"/><path d="M5 21c0-4 3-6 7-6s7 2 7 6"/>'};
+const flame=ic('<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 3-6 1 1 1.500 2 1.500 3 2-2 2-5 1.500-8z"/>').replace('<svg','<svg width="17" height="17"');
+let tab=first?'ai':'today',range=7,timer=null,flash='';
+/* ИИ-наставник: интервью → план задач */
+let sample=null,aiState='wait',busy=false,aiErr='',skip=[];
+const tg=window.Telegram?.WebApp;
+if(tg?.initData){tg.ready();tg.expand();try{tg.setHeaderColor('#090b12');tg.setBackgroundColor('#090b12');tg.disableVerticalSwipes()}catch(e){}
+ sample={json:async turns=>{if(typeof turns=='string')turns=[{role:'user',content:turns}];
+  const res=await fetch('/api/mentor',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:tg.initData,turns})});
+  if(!res.ok)throw{code:res.status==429?'rate_limited':'upstream_error'};
+  const t=(await res.json()).text||'';return JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1))}};aiState='ok'}
+else aiState='off';
+const FIRST={message:'Привет! Я помогу составить ежедневные задачи. Что хочешь развивать в первую очередь? Выбери или напиши своими словами.',options:['Тело и здоровье','Деньги и карьеру','Знания и навыки','Дисциплину','Отношения']};
+const xpFor=m=>m<10?10:m<30?15:m<60?25:35;
+function rules(){return `Ты наставник в трекере привычек. Говори по-русски, на «ты», коротко и по делу.
+Задавай по ОДНОМУ вопросу за раз: что человек хочет развить, какого результата ждёт и к какому сроку, какой у него уровень сейчас, сколько минут в день есть, что мешает. Обычно хватает 3-5 вопросов, не переспрашивай уже известное. Если просят план сразу, дай его.
+Разбей конечную цель на 3-6 этапов (stages) по порядку, days это число дней на этап. Задачи (tasks) дай только на первый день первого этапа. Потом дай план из 3-6 небольших ежедневных задач: конкретные действия, посильные новичку, суммарно в пределах названного времени. Если человек просит что-то изменить, верни обновлённый план целиком.
+Не назначай диет, голодания, калорий, лекарств и опасных нагрузок. По здоровью и деньгам при серьёзных вопросах советуй специалиста. Не обещай гарантированный результат.
+Отвечай ТОЛЬКО JSON: {"message":"текст","options":["до 4 коротких вариантов ответа"],"plan":null}
+Когда готов план: {"message":"пара фраз о плане","options":[],"plan":{"goal":"конечная цель одной строкой","stages":[{"title":"этап","days":14,"result":"что будет в конце этапа"}],"tasks":[{"title":"до 60 символов","sphere":"body|money|mind|will|love","min":15,"why":"зачем, одна короткая фраза"}]}}
+sphere: body тело, money финансы и карьера, mind интеллект, will дисциплина, love отношения.
+Сейчас у человека задачи${st.demo?' (это демо-примеры, не его)':''}: ${st.tasks.map(t=>t.title).join('; ')||'нет'}.${st.demo?'':' Действий за 7 дней по сферам: '+S.map(([k,n])=>n+' '+count(k,7)).join(', ')+'.'}`}
+const str=(v,n)=>typeof v=='string'?v.slice(0,n):'';
+function clean(a){
+ const tasks=(Array.isArray(a?.plan?.tasks)?a.plan.tasks:[]).slice(0,8).map(t=>({title:str(t?.title,80),s:SN[t?.sphere]?t.sphere:'will',min:Math.max(5,Math.min(120,Math.round(+t?.min)||15)),why:str(t?.why,160)})).filter(t=>t.title);
+ return{message:str(a?.message,1500)||(tasks.length?'Вот план.':''),options:(Array.isArray(a?.options)?a.options:[]).slice(0,4).map(o=>str(o,60)).filter(Boolean),plan:tasks.length?{goal:str(a.plan.goal,140),tasks,stages:(Array.isArray(a.plan.stages)?a.plan.stages:[]).slice(0,8).map(x=>({title:str(x?.title,80),result:str(x?.result,160),days:Math.max(1,Math.min(90,Math.round(+x?.days)||7))})).filter(x=>x.title)}:null}}
+async function ask(){
+ if(!sample||busy)return;busy=true;aiErr='';render();
+ const turns=[{role:'user',content:rules()},{role:'assistant',content:JSON.stringify(FIRST)},...st.chat.slice(-16).map(m=>({role:m.role,content:m.content}))];
+ const chat=st.chat;
+ try{
+  const a=clean(await sample.json(turns,{cache:false}));
+  if(!a.message)throw{code:'invalid_json'};
+  if(chat===st.chat){chat.push({role:'assistant',content:JSON.stringify(a)});if(a.plan){st.plan=a.plan;skip=[]}save()}
+ }catch(e){
+  if(['not_granted','sampling_disabled','not_declared','capability_disabled','capability_removed'].includes(e?.code)){sample=null;aiState='off'}
+  else aiErr=e?.code=='rate_limited'?'Дневной лимит запросов. Попробуй позже.':'Ответ не получился. Нажми «Повторить».'}
+ busy=false;render();
+ document.getElementById('end')?.scrollIntoView({block:'nearest'})}
+function say(text){text=text.trim();if(!text||busy||!sample)return;st.chat.push({role:'user',content:text.slice(0,500)});save();ask()}
+function take(replace){
+ const pick=st.plan.tasks.filter((_,i)=>!skip.includes(i));if(!pick.length)return;
+ if(st.demo){const{name,chat,plan,rem}=st;st=fresh(false);Object.assign(st,{name,chat,plan,rem});replace=true}
+ const add=pick.map(aiTask),stages=st.plan.stages||[];
+ st.road=stages.length?{goal:st.plan.goal,stages,stage:0,from:key(),date:key()}:null;
+ st.planned[key()]=add.length;
+ st.tasks=replace?add:[...st.tasks.filter(t=>!t.ai),...add];st.goal=st.plan.goal;st.plan=null;timer=null;tab='today';scrollTo(0,0)}
+
+/* большая цель: этапы и свежий план на каждый день */
+let dayBusy=false,dayErr='';
+const dayGood=d=>!!st.planned[d]&&log(d).filter(x=>x.ai).length>=Math.ceil(st.planned[d]/2);
+const stageDone=()=>Object.keys(st.planned).filter(d=>d>=st.road.from&&dayGood(d)).length;
+const aiTask=(t,i)=>({id:Date.now()+i,title:t.title,s:t.s,min:t.min,xp:xpFor(t.min),why:t.why,ai:1});
+async function newDay(force){
+ const R=st.road,today=key();
+ if(!R||!sample||dayBusy||(!force&&R.date==today))return;
+ dayBusy=true;dayErr='';
+ if(!force&&stageDone()>=R.stages[R.stage].days&&R.stage<R.stages.length-1){R.stage++;R.from=today}
+ render();
+ const past=[1,2,3,4,5].map(o=>{const d=key(-o),l=log(d);return st.planned[d]||l.length?`${d}: выполнено ${l.length} из ${st.planned[d]||'?'} (${l.map(x=>x.title).filter(Boolean).join(', ')||'ничего'})`:''}).filter(Boolean).join('\n');
+ const q=`Ты наставник. Составь план на сегодня, чтобы человек шёл к большой цели. По-русски.
+Цель: ${R.goal}
+Этапы: ${R.stages.map((x,i)=>(i+1)+'. '+x.title+' ('+x.result+')').join('; ')}
+Сейчас этап ${R.stage+1}, удачных дней на нём ${stageDone()} из ${R.stages[R.stage].days}.
+Последние дни:\n${past||'данных пока нет'}
+Самочувствие по нагрузке: ${R.feel||'не указано'}.
+Дай 3-5 небольших конкретных задач на сегодня: следующий шаг, а не повтор вчерашнего слово в слово. Много пропусков или тяжело: сделай проще и короче. Легко: чуть сложнее. Задачи из разных сфер, когда одна помогает другой (сон и спорт помогают учёбе). Без диет, калорий, лекарств и опасных нагрузок.
+Ответь ТОЛЬКО JSON: {"message":"что сегодня главное, одна фраза","tasks":[{"title":"до 60 символов","sphere":"body|money|mind|will|love","min":15,"why":"коротко"}]}`;
+ try{
+  const a=await sample.json(q,{cache:false}),list=clean({plan:{tasks:a?.tasks}}).plan?.tasks;
+  if(!list)throw 0;
+  if(R===st.road){
+   const done=log(today).map(x=>x.id);
+   st.tasks=[...list.map(aiTask),...st.tasks.filter(t=>!t.ai||done.includes(t.id))];
+   st.planned[today]=st.tasks.filter(t=>t.ai).length;R.date=today;R.note=str(a.message,200);save()}
+ }catch(e){dayErr='Не получилось собрать план. Нажми «Обновить план».'}
+ dayBusy=false;render()}
+function goalCard(){
+ const R=st.road;if(!R)return'';
+ const g=R.stages[R.stage],n=Math.min(stageDone(),g.days);
+ return`<section class="card"><span class="cap">Большая цель</span><h2>${esc(R.goal)}</h2><div class="row mute"><span>Этап ${R.stage+1} из ${R.stages.length}: ${esc(g.title)}</span><span class="num">${n}/${g.days} дн.</span></div><div class="bar"><i style="width:${n/g.days*100}%"></i></div>
+ <span class="mute" role="status">${dayBusy?'Собираю план на сегодня…':esc(dayErr||R.note||'')}</span>
+ <div class="chips">${['Слишком легко','Слишком тяжело'].map(f=>`<button data-feel="${f}" ${dayBusy||!sample?'disabled':''}>${f}</button>`).join('')}<button data-day ${dayBusy||!sample?'disabled':''}>Обновить план</button></div></section>`}
+function roadCard(){
+ const R=st.road;if(!R)return'';
+ return`<section class="card"><h2>Путь к цели</h2>${R.stages.map((x,i)=>`<div class="task" style="--c:var(--acc)"><button class="chk" tabindex="-1" style="${i<R.stage?'background:var(--acc);color:var(--ink)':i>R.stage?'border-color:var(--line)':''}">${i<R.stage?'✓':i+1}</button><div><b>${esc(x.title)}</b><div class="mute">${esc(x.result)} · ${x.days} дн.</div></div></div>`).join('')}<button data-nogoal>Убрать цель</button></section>`}
+function mentor(){
+ const msgs=[{role:'assistant',content:JSON.stringify(FIRST)},...st.chat];
+ const last=st.chat.length?st.chat[st.chat.length-1]:msgs[0];
+ const bubbles=msgs.map(m=>{if(m.role=='user')return`<div class="say me">${esc(m.content)}</div>`;let a={};try{a=JSON.parse(m.content)}catch(e){}return`<div class="say">${esc(a.message||'')}</div>`}).join('');
+ let opts=[];if(!busy&&last.role=='assistant')try{opts=JSON.parse(last.content).options||[]}catch(e){}
+ const off=aiState!='ok';
+ const plan=st.plan&&!busy?`<section class="card" style="border-color:var(--acc)"><h2>Твой план</h2><span class="mute">${esc(st.plan.goal)}</span>${(st.plan.stages||[]).map((x,i)=>`<div class="mute">${i+1}. ${esc(x.title)} · ${x.days} дн.</div>`).join('')}${st.plan.tasks.map((t,i)=>`<label class="task" style="--c:var(--${t.s})"><input type="checkbox" data-pick="${i}" ${skip.includes(i)?'':'checked'}><div><b>${esc(t.title)}</b><div class="mute">${SN[t.s]} · ${t.min} мин · +${xpFor(t.min)} XP</div><div class="mute">${esc(t.why||'')}</div></div></label>`).join('')}
+  ${st.demo?'<button class="pri" data-take="1">Начать с этим планом</button><span class="mute">Демо-задачи и демо-история уберутся.</span>':'<button class="pri" data-take="1">Заменить мои задачи</button><button data-take="0">Добавить к текущим</button><span class="mute">Опыт и история сохранятся.</span>'}</section>`:'';
+ return`<div class="row"><h1>Наставник</h1>${st.chat.length?'<button data-again>Заново</button>':''}</div>
+ ${aiState=='off'?'<section class="card"><b>ИИ здесь недоступен</b><span class="mute">Открой приложение через бота в Telegram. Задачи можно добавлять вручную на экране «Сегодня».</span></section>':''}
+ <section class="card" aria-live="polite">${bubbles}${busy?'<div class="say mute">Думаю…</div>':''}
+ ${aiErr?`<span class="mute" style="color:var(--body)">${aiErr}</span>`:''}${!busy&&!off&&last.role=='user'?'<button data-retry>Повторить</button>':''}
+ ${opts.length&&!off?`<div class="chips">${opts.map(o=>`<button data-say="${esc(o)}">${esc(o)}</button>`).join('')}</div>`:''}
+ <form id="chatf"><input id="msg" placeholder="Напиши ответ" maxlength="500" autocomplete="off" aria-label="Сообщение наставнику" ${off?'disabled':''}><button class="pri" ${off||busy?'disabled':''}>Отправить</button></form>
+ <span class="mute" id="end">Ответы пишет ИИ и может ошибаться.</span></section>${plan}`}
+
+/* траты: выписка разбирается на устройстве, ИИ получает только сводку */
+let finBusy=false,finErr='';
+const arr=v=>Array.isArray(v)?v:[],fm=n=>Math.round(n).toLocaleString('ru');
+const num=v=>{const n=parseFloat(String(v).replace(/[\s\u00a0]/g,'').replace(/[−–]/g,'-').replace(',','.').replace(/[^\d.\-+]/g,''));return isNaN(n)?null:n};
+function cells(txt,sep){const r=[];let row=[],c='',q=false;for(let i=0;i<txt.length;i++){const ch=txt[i];if(q){if(ch=='"'&&txt[i+1]=='"'){c+='"';i++}else if(ch=='"')q=false;else c+=ch}else if(ch=='"')q=true;else if(ch==sep){row.push(c);c=''}else if(ch=='\n'){row.push(c);r.push(row);row=[];c=''}else if(ch!='\r')c+=ch}row.push(c);r.push(row);return r}
+function parseStmt(txt){
+ txt=txt.replace(/^\uFEFF/,'');const smp=txt.slice(0,2000);
+ const sep=[';','\t',','].map(x=>[x,smp.split(x).length]).sort((a,b)=>b[1]-a[1])[0][0],rows=cells(txt,sep);
+ const hi=rows.findIndex(r=>r.some(c=>/дата|date/i.test(c))&&r.some(c=>/сумм|amount/i.test(c)));
+ if(hi<0)throw'Не нашёл колонки «Дата» и «Сумма». Нужна выписка в формате CSV.';
+ const H=rows[hi],ix=re=>H.findIndex(c=>re.test(c)),di=ix(/дата|date/i),ai=ix(/сумм|amount/i),si=ix(/статус|status/i);
+ const ti=H.map((c,i)=>/описан|назнач|merchant|description|payee|name|контрагент|получател/i.test(c)?i:-1).filter(i=>i>=0),tx=[];
+ for(const r of rows.slice(hi+1)){
+  const m=(r[di]||'').match(/(\d{2})\.(\d{2})\.(\d{4})|(\d{4})-(\d{2})-(\d{2})/),a=num(r[ai]);
+  if(!m||a==null||/fail|отклон|error/i.test(r[si]||''))continue;
+  const d=m[1]?`${m[3]}-${m[2]}-${m[1]}`:m[0];
+  tx.push({d,m:d.slice(0,7),a,t:ti.map(i=>r[i]||'').join(' ').replace(/[\d*#]{3,}/g,' ').replace(/\s+/g,' ').trim().slice(0,40)||'без описания'})}
+ if(!tx.length)throw'Не нашёл ни одной операции в файле.';
+ return tx}
+function digest(tx){
+ const out=tx.filter(x=>x.a<0),by={},mo={},ds=tx.map(x=>x.d).sort();
+ out.forEach(x=>{const b=by[x.t]||(by[x.t]=[0,0,new Set()]);b[0]-=x.a;b[1]++;b[2].add(x.m);mo[x.m]=(mo[x.m]||0)-x.a});
+ return{n:tx.length,from:ds[0],to:ds[ds.length-1],out:Math.round(-out.reduce((s,x)=>s+x.a,0)),inc:Math.round(tx.filter(x=>x.a>0).reduce((s,x)=>s+x.a,0)),
+  months:Object.fromEntries(Object.entries(mo).sort().map(([k,v])=>[k,Math.round(v)])),
+  top:Object.entries(by).sort((a,b)=>b[1][0]-a[1][0]).slice(0,40).map(([t,b])=>[t,Math.round(b[0]),b[1],b[2].size])}}
+const cleanFin=a=>{const L=(v,n,f)=>arr(v).slice(0,n).map(f).filter(x=>x.name||x.title);const sum=x=>({name:str(x?.name,40),sum:Math.round(+x?.sum)||0});
+ return{summary:str(a?.summary,600),note:str(a?.note,400),categories:L(a?.categories,8,sum),subs:L(a?.subs,6,sum),tips:L(a?.tips,6,x=>({title:str(x?.title,80),detail:str(x?.detail,240),save:Math.max(0,Math.round(+x?.save)||0)}))}};
+async function finAsk(){
+ const f=st.fin;if(!f||!sample||finBusy)return;finBusy=true;finErr='';render();
+ const q=`Ты финансовый помощник в приложении. Говори по-русски, на «ты», коротко и по делу.
+Сводка расходов из банковской выписки (суммы в валюте счёта): период ${f.from} — ${f.to}, операций ${f.n}, расходы ${f.out}, поступления ${f.inc}.
+По месяцам: ${JSON.stringify(f.months)}.
+Топ получателей [название, сумма, число операций, в скольких месяцах встречается]: ${JSON.stringify(f.top)}.
+Профиль человека. Цель: ${st.goal||'не названа'}. Что хочет развивать (его слова): ${st.chat.filter(m=>m.role=='user').map(m=>m.content).join('; ').slice(0,400)||'не рассказывал'}. Действий по привычкам за 7 дней: ${S.map(([k,n])=>n+' '+count(k,7)).join(', ')}, серия ${streak()} дн.
+Задача: отнеси траты к категориям (еда, транспорт, подписки, жильё, развлечения, переводы и т.д.), найди повторяющиеся платежи и подписки, укажи, где можно сократить расходы, и оцени экономию в месяц. Советы привязывай к целям человека: что из трат мешает цели, а что ей помогает. Не выдумывай то, чего нет в данных, при сомнении так и скажи. Не давай советов по инвестициям, кредитам и налогам.
+Ответь ТОЛЬКО JSON: {"summary":"2-3 фразы: общая картина по тратам, целям и привычкам вместе","note":"как сэкономленное поможет цели человека, 1-2 фразы","categories":[{"name":"","sum":0}],"subs":[{"name":"","sum":0}],"tips":[{"title":"до 60 символов","detail":"1-2 фразы","save":0}]}
+До 8 категорий, до 6 подписок, 3-6 советов. save это экономия в месяц, число.`;
+ try{f.ai=cleanFin(await sample.json(q));save()}catch(e){finErr=e?.code=='rate_limited'?'Дневной лимит запросов. Попробуй позже.':'Не получилось. Нажми «Разобрать с ИИ» ещё раз.'}
+ finBusy=false;render()}
+const V={
+ai:mentor,
+today(){
+ const h=new Date().getHours(),hi=h<5?'Доброй ночи':h<12?'Доброе утро':h<18?'Добрый день':'Добрый вечер';
+ const d=log(key()),ids=d.map(x=>x.id),n=st.tasks.length,dn=st.tasks.filter(t=>ids.includes(t.id)).length,pct=n?Math.round(dn/n*100):0;
+ const day=Math.round((new Date(key())-new Date(st.start))/864e5)+1,xp=total()%225;
+ const mon=-((new Date().getDay()+6)%7);
+ const week=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map((w,i)=>{const o=mon+i;return`<div class="${o?'':'on'}">${w}<b>${+key(o).slice(8)}</b><span class="bar"><i style="width:${n?Math.min(100,log(key(o)).length/n*100):0}%"></i></span></div>`}).join('');
+ const f=st.tasks.find(t=>!ids.includes(t.id));
+ const focus=f?`<section class="card focus"><span class="cap">Фокус дня · ${SN[f.s]}</span><h2>${esc(f.title)}</h2><div class="row"><span class="num">${timer&&timer.id==f.id?`<b id="clock">${clock()}</b>`:f.min+' мин'} · +${f.xp} XP</span>${timer&&timer.id==f.id?`<button class="pri" data-t="${f.id}">Готово</button>`:`<button class="pri" data-start="${f.id}">Начать</button>`}</div></section>`
+  :`<section class="card"><h2>${n?'Всё на сегодня сделано':'Пока нет задач'}</h2><span class="mute">${n?'Завтра отметки обнулятся.':'Добавь первую в списке ниже.'}</span></section>`;
+ return`<header class="row"><div><div class="mute">${new Date().toLocaleDateString('ru',{weekday:'long',day:'numeric',month:'long'})}</div><h1>${hi}${st.name?', '+esc(st.name):''}</h1></div><button data-tab="grow" aria-label="Серия дней" class="num streak">${flame} ${streak()}</button></header>
+ <section class="card hero"><span class="cap">День ${day} из 90${st.demo?' · демо-данные':''}</span><div class="row"><h1 class="level">Уровень ${lvl()}</h1><div class="ring num" style="--p:${pct}" aria-label="За день ${pct}%"><b>${pct}%</b></div></div>${canvas(230)}<div class="bar"><i style="width:${xp/2.25}%"></i></div><div class="row mute num"><span>${xp} / 225 XP</span><span>Сегодня ${dn} из ${n}</span></div></section>
+ <div class="week num">${week}</div>${st.demo||!st.goal?'<button class="pri" data-tab="ai">Подобрать задачи с ИИ</button>':''}${goalCard()}${focus}
+ <section class="card"><h2>Задачи на сегодня</h2>${st.tasks.map(t=>{const x=ids.includes(t.id);return`<div class="task ${x?'done':''}" style="--c:var(--${t.s})"><button class="chk" data-t="${t.id}" aria-label="Отметить: ${esc(t.title)}" aria-pressed="${x}">${x?'✓':''}</button><div><b>${esc(t.title)}</b><div class="mute">${SN[t.s]} · ${t.min} мин · +${t.xp} XP</div></div><button class="del" data-del="${t.id}" aria-label="Удалить задачу">✕</button></div>`}).join('')}
+ <form id="add"><input id="title" placeholder="Новая задача" required maxlength="80"><select id="sph" aria-label="Сфера">${S.map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><select id="min" aria-label="Длительность">${[5,15,30,60].map(m=>`<option value="${m}">${m} мин</option>`).join('')}</select><button class="pri">Добавить</button></form></section>`},
+grow(){
+ const v=S.map(([k])=>count(k,range)),p=S.map(([k])=>count(k,range,range)),mx=Math.max(1,...v,...p);
+ const pt=(i,f)=>{const a=i*Math.PI*2/5-Math.PI/2;return[180+Math.cos(a)*f*95,145+Math.sin(a)*f*95]};
+ const poly=f=>S.map((_,i)=>pt(i,f(i)).join(',')).join(' ');
+ return`<h1>Развитие</h1><section class="card"><div class="row"><h2>Баланс</h2><span>${[7,30,90].map(r=>`<button data-range="${r}" class="${r==range?'pri':''}">${r} д.</button>`).join(' ')}</span></div>
+ <svg viewBox="0 0 360 275" role="img" aria-label="Действий по сферам за период" style="width:100%">${[.25,.5,.75,1].map(f=>`<polygon points="${poly(()=>f)}" fill="none" stroke="var(--line)"/>`).join('')}
+ <polygon points="${poly(i=>p[i]/mx)}" fill="none" stroke="var(--mute)" stroke-dasharray="4 4"/><polygon points="${poly(i=>v[i]/mx)}" fill="var(--acc)" fill-opacity=".2" stroke="var(--acc)" stroke-width="2"/>
+ ${S.map(([k,n],i)=>{const[x,y]=pt(i,1.3);return`<text x="${x}" y="${y}" text-anchor="middle" fill="var(--${k})" font-size="13">${n}<tspan x="${x}" dy="16">${v[i]}</tspan></text>`}).join('')}</svg>
+ <span class="mute">Число действий за период. Пунктир показывает предыдущий такой же период.</span></section>
+ ${roadCard()}
+ <section class="card">${S.map(([k,n])=>`<div style="--c:var(--${k})"><div class="row"><b>${n}</b><span class="mute num">Ур. ${slv(k)} · ${sxp(k)%100}/100 XP</span></div><div class="bar"><i style="width:${sxp(k)%100}%"></i></div></div>`).join('')}</section>`},
+fin(){
+ const f=st.fin,A=f?.ai,mk=f?Object.entries(f.months):[],mx=Math.max(1,...mk.map(x=>x[1]));
+ const bar=(n,v,t,c)=>`<div><div class="row"><b>${esc(n)}</b><span class="mute num">${fm(v)}</span></div><div class="bar"><i style="width:${Math.min(100,v/t*100)}%;${c?'--c:'+c:''}"></i></div></div>`;
+ return`<h1>Траты</h1>${!st.goal&&!st.chat.length?'<section class="card"><b>Сначала расскажи о целях</b><span class="mute">Тогда разбор трат будет привязан к тому, что ты хочешь прокачать.</span><button class="pri" data-tab="ai">Поговорить с наставником</button></section>':''}<section class="card"><h2>Выписка из банка</h2><span class="mute">Файл CSV. Он читается на устройстве, ИИ получает только итоги по получателям и месяцам, без номеров карт.</span><input type="file" id="stm" accept=".csv,.txt,text/csv" aria-label="Файл выписки"><span class="mute" role="status" style="color:var(--body)">${esc(finErr)}</span></section>
+ ${f?`<section class="card"><div class="row"><h2>${f.from} — ${f.to}</h2><span class="mute num">${f.n} операций</span></div><div class="row"><span>Расходы</span><b class="num">${fm(f.out)}</b></div><div class="row"><span>Поступления</span><b class="num">${fm(f.inc)}</b></div><div class="row mute"><span>В среднем в месяц</span><span class="num">${fm(f.out/Math.max(1,mk.length))}</span></div>${mk.map(([k,v])=>bar(k,v,mx)).join('')}
+ <button class="pri" data-finask ${finBusy||!sample?'disabled':''}>${finBusy?'Разбираю…':A?'Разобрать заново':'Разобрать с ИИ'}</button>${sample?'':'<span class="mute">ИИ работает только при запуске через бота в Telegram.</span>'}<button data-finclear>Убрать данные выписки</button></section>`:''}
+ ${A?`<section class="card"><h2>Разбор</h2><span>${esc(A.summary)}</span>${A.note?`<span class="mute">${esc(A.note)}</span>`:''}${A.categories.map(x=>bar(x.name,x.sum,Math.max(1,...A.categories.map(y=>y.sum)),'var(--acc)')).join('')}</section>
+ ${A.subs.length?`<section class="card"><h2>Подписки и регулярное</h2>${A.subs.map(x=>`<div class="row"><span>${esc(x.name)}</span><b class="num">${fm(x.sum)}</b></div>`).join('')}</section>`:''}
+ <section class="card"><h2>Где можно экономить</h2>${A.tips.map(x=>`<div class="task" style="--c:var(--acc)"><div><b>${esc(x.title)}</b><div class="mute">${esc(x.detail)}</div>${x.save?`<div class="mute num">≈ ${fm(x.save)} в месяц</div>`:''}</div></div>`).join('')}<span class="mute">Ответы пишет ИИ по сводке и может ошибаться. Это не финансовая консультация.</span></section>`:''}`},
+core(){
+ return`<h1>Моё созвездие</h1><section class="card">${canvas(380)}
+ <div class="row"><button data-z="-1" aria-label="Отдалить">−</button><button data-z="1" aria-label="Приблизить">+</button><button data-z="0">Сброс</button><button data-spin>${spin?'Пауза':'Крутить'}</button></div>
+ <span class="mute">${all().length?'Каждое дело добавляет звезду своей сфере. Золотые нити связывают сферы, которые ты двигаешь в один день.':'Пока здесь одна точка. Выполни первое дело, и появится первый луч.'}</span>
+ <label for="pv">Примерить будущее: <b id="pvl">${preview?'стадия '+preview+' из 7':'как сейчас'}</b></label><input id="pv" type="range" min="0" max="7" value="${preview}">
+ <div class="row mute" style="flex-wrap:wrap;justify-content:flex-start">${S.map(([k,n])=>`<span style="color:var(--${k})">● ${n}</span>`).join('')}</div></section>`},
+me(){
+ return`<h1>Профиль</h1>
+ ${remind()}
+ <section class="card"><label for="name">Как тебя зовут</label><input id="name" value="${esc(st.name)}" maxlength="30"><div class="row mute num"><span>Всего опыта</span><b>${total()} XP</b></div>
+ <button data-reset="0">${flash=='0'?'Точно стереть всё? Нажми ещё раз':'Начать с нуля'}</button><button data-reset="1">${flash=='1'?'Заменить мои данные на демо? Нажми ещё раз':'Вернуть демо-данные'}</button><span class="mute">Данные хранятся только на этом устройстве.</span></section>`}};
+const clock=()=>{const s=Math.max(0,Math.round((timer.end-Date.now())/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+setInterval(()=>{const c=document.getElementById('clock');if(c&&timer)c.textContent=clock()},500);
+function render(){
+ document.getElementById('app').innerHTML=V[tab]();
+ document.getElementById('nav').innerHTML=[['today','Сегодня'],['grow','Развитие'],['fin','Траты'],['ai','Наставник'],['core','Созвездие'],['me','Профиль']].map(([k,n])=>`<button data-tab="${k}" ${k==tab?'aria-current="page"':''}>${ic(NAV[k])}<span>${n}</span></button>`).join('');
+ bindCanvas()}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.tab){tab=d.tab;flash='';preview=0;scrollTo(0,0)}
+ else if(d.t){const t=st.tasks.find(x=>x.id==d.t),k=key(),l=log(k);st.done[k]=l.some(x=>x.id==t.id)?l.filter(x=>x.id!=t.id):[...l,{id:t.id,s:t.s,xp:t.xp,title:t.title,ai:t.ai}];if(timer&&timer.id==t.id)timer=null}
+ else if(d.del)st.tasks=st.tasks.filter(x=>x.id!=d.del);
+ else if(d.start){const t=st.tasks.find(x=>x.id==d.start);timer={id:t.id,end:Date.now()+t.min*6e4}}
+ else if(d.range)range=+d.range;
+ else if(d.z){zoom=+d.z?Math.max(.6,Math.min(1.8,zoom+d.z*.2)):1;if(!+d.z){rot=.6;tilt=.45}draw();return}
+ else if('spin' in d)spin=!spin;
+ else if(d.reset){if(flash!=d.reset)flash=d.reset;else{const n=st.name;st=fresh(d.reset=='1');st.name=n;flash='';timer=null}}
+ else if(d.say){say(d.say);return}
+ else if('retry' in d){ask();return}
+ else if('again' in d){st.chat=[];st.plan=null;aiErr='';skip=[]}
+ else if(d.take)take(d.take=='1');
+ else if(d.rem=='1'){const w=window.Telegram.WebApp;w.requestWriteAccess?w.requestWriteAccess(ok=>ok?setRem(true):note('Без разрешения бот не сможет тебе писать.')):setRem(true);return}
+ else if(d.rem=='0'){setRem(false);return}
+ else if('test' in d){note('Отправляю…');api('/api/test',{}).then(x=>note(x.ok?'Отправил, проверь чат с ботом.':'Не получилось. Нажми /start в чате с ботом.')).catch(()=>note('Нет связи.'));return}
+ else if('day' in d){newDay(true);return}
+ else if(d.feel){if(st.road){st.road.feel=d.feel;save();newDay(true)}return}
+ else if('nogoal' in d){st.road=null;st.goal=''}
+else if('finask' in d){finAsk();return}
+ else if('finclear' in d){delete st.fin;finErr=''}
+ else return;
+ save();render()});
+document.addEventListener('change',async e=>{const f=e.target.id=='stm'&&e.target.files[0];if(!f)return;
+ try{if(f.size>8e6)throw'Файл слишком большой.';const b=await f.arrayBuffer();let t;try{t=new TextDecoder('utf-8',{fatal:true}).decode(b)}catch(_){t=new TextDecoder('windows-1251').decode(b)}st.fin=digest(parseStmt(t));finErr=''}catch(x){finErr=typeof x=='string'?x:'Не получилось прочитать файл.'}
+ save();render()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();newDay()}});
+document.addEventListener('change',e=>{const i=e.target.id;if(i=='am'||i=='pm'){st.rem[i]=snap(e.target.value);e.target.value=st.rem[i];save()}});
+document.addEventListener('change',e=>{const i=e.target.dataset.pick;if(i!=null)skip=e.target.checked?skip.filter(x=>x!=+i):[...skip,+i]});
+document.addEventListener('input',e=>{const t=e.target;if(t.id=='name'){st.name=t.value;save()}if(t.id=='pv'){preview=+t.value;document.getElementById('pvl').textContent=preview?'стадия '+preview+' из 7':'как сейчас';draw()}});
+document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id=='chatf'){say(document.getElementById('msg').value);return}const v=document.getElementById('title').value.trim();if(!v)return;const m=+document.getElementById('min').value;
+ st.tasks.push({id:Date.now(),title:v,s:document.getElementById('sph').value,min:m,xp:m<10?10:m<30?15:m<60?25:35});save();render()});
+addEventListener('resize',draw);
+if(!st.name&&tg?.initDataUnsafe?.user){st.name=tg.initDataUnsafe.user.first_name||''}
+render();
+sync();
+newDay();
+</script>
+
+</body>
+</html>
