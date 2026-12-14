@@ -1,57 +1,51 @@
-# Созвездие: Telegram Mini App
+# Созвездие
 
-## Railway (GitHub)
+Telegram Mini App: задачи и уровни, растущее созвездие, большая цель по этапам, ИИ-наставник,
+напоминания, учёт денег с копилками и загрузкой банковской выписки (CSV, Excel).
 
-1. Залей папку в репозиторий на GitHub. Секреты в файлы не клади, .gitignore уже есть.
-2. На railway.com: New Project → Deploy from GitHub repo → выбери репозиторий. Запуск определится сам (npm start).
-3. Сервис → Settings → Networking → Generate Domain.
-4. Сервис → Variables, добавь: BOT_TOKEN, AI_URL, AI_KEY, AI_MODEL, DATA_DIR=/data
-   (AI_URL для Anthropic: https://api.anthropic.com/v1/chat/completions, AI_MODEL: claude-sonnet-5-5).
-5. Сервис → Settings → Volumes → Add Volume, mount path: /data. Без тома лимиты и напоминания стираются при каждом деплое.
-6. После деплоя кнопка меню в боте ставится сама. Открой бота, нажми /start и кнопку «Созвездие».
+## 1. Бот
+В Telegram открой @BotFather → `/newbot` → сохрани токен.
 
-Файлы worker.js, wrangler.toml и setup.mjs нужны только для Cloudflare, на Railway их можно не трогать.
+## 2. GitHub
+1. https://github.com/new → название `sozvezdie` → Private → Create repository.
+2. На странице репозитория нажми «uploading an existing file».
+3. Распакуй архив и перетащи **содержимое** папки `sozvezdie` → Commit changes.
 
-## Быстрый старт (Cloudflare)
+Скрытые файлы (`.gitignore`, `.env.example`) на Mac видны по Cmd+Shift+точка. Приложение работает и без них.
 
-Нужны Node.js, аккаунт Cloudflare, бот от @BotFather (/newbot) и ключ ИИ-сервиса.
-В папке проекта выполни: node setup.mjs
-Скрипт сам войдёт в Cloudflare, создаст хранилище, выложит проект, сохранит секреты и поставит кнопку в боте.
-Ниже то же самое вручную.
+## 3. Railway
+1. https://railway.com → New Project → Deploy from GitHub repo → выбери `sozvezdie`.
+2. Сервис → **Variables**: добавь `BOT_TOKEN` и `API_KEY` (ключ AIAI).
+3. Подключи к сервису **Volume** с путём `/data`, иначе напоминания пропадут при перезапуске.
+4. Сервис → Settings → Networking → **Generate Domain**.
+5. Redeploy. Кнопка меню бота «Открыть» поставится сама.
 
-Нужны: компьютер с Node.js, аккаунт Cloudflare и ключ ИИ-сервиса с OpenAI-совместимым API
-(адрес вида .../chat/completions). Выбирай сервис, который официально работает в твоей стране.
+Открой бота, нажми /start, потом кнопку «Открыть».
 
-1. В Telegram открой @BotFather, отправь /newbot, сохрани токен бота.
-2. Распакуй архив, открой терминал в папке и выполни: npx wrangler login
-3. npx wrangler kv namespace create LIMITS
-   Полученный id вставь в wrangler.toml вместо ВСТАВЬ_ID_ИЗ_ШАГА_3.
-4. npx wrangler deploy
-   В конце появится адрес вида https://sozvezdie.твоё-имя.workers.dev
-5. Добавь секреты (каждая команда спросит значение):
-   npx wrangler secret put BOT_TOKEN
-   npx wrangler secret put AI_URL
-   npx wrangler secret put AI_KEY
-   npx wrangler secret put AI_MODEL
-6. В @BotFather: /mybots → бот → Bot Settings → Menu Button → вставь адрес из шага 4.
+## Переменные
+| Имя | Что это | По умолчанию |
+|---|---|---|
+| `BOT_TOKEN` | токен от BotFather | обязательно |
+| `API_KEY` | ключ AIAI | обязательно |
+| `AI_URL` | адрес API | `https://api.aiai.by/v1/chat/completions` |
+| `AI_MODEL` | модель | `aion-2.0` |
+| `DAILY_LIMIT` | запросов к ИИ в день на человека | 30 |
+| `GLOBAL_LIMIT` | запросов к ИИ в день на всех | 300 |
+| `ALLOWED_IDS` | кому можно пользоваться ИИ и напоминаниями, Telegram ID через запятую | всем |
 
-Открой бота и нажми кнопку меню.
+## Что где лежит
+- `public/index.html` — всё приложение.
+- `server.js` — веб-сервер и расписание напоминаний.
+- `app.js` — проверка пользователя Telegram, запросы к ИИ, напоминания.
+- `store.js` — хранилище в файле.
+- `test/` — проверки: `npm test`.
 
-Важно: токен бота и ключ ИИ никому не присылай и не клади в файлы проекта.
+## Данные и безопасность
+- Ключи не клади в код и не коммить.
+- Задачи, цели и финансы лежат на устройстве пользователя. На сервере только настройки напоминаний с названиями задач и счётчики запросов.
+- Сообщения наставнику, задачи, а при «Разобрать мои траты» суммы и заметки уходят в AIAI.
+- Запускай один экземпляр сервера (без реплик).
 
-## Напоминания
-
-Открой бота, нажми /start. В приложении: Профиль → Напоминания от бота → Включить.
-Кнопка «Прислать пробное сейчас» проверяет, что всё работает.
-Сервер хранит для этого твоё время напоминаний, часовой пояс и названия задач.
-
-## Если уже выкладывал прошлую версию
-
-Замени файлы новыми, но в wrangler.toml оставь свой id из шага 3, и выполни npx wrangler deploy.
-Секреты заново добавлять не нужно.
-
-## Траты
-
-Вкладка «Траты»: загрузи выписку в CSV (Тинькофф, Revolut, ING и т.п.), нажми «Разобрать с ИИ».
-Файл читается на устройстве, ИИ получает только суммы по получателям и по месяцам. Новых секретов не нужно,
-достаточно заменить файлы и выполнить npx wrangler deploy.
+## Если что-то не работает
+Открой Railway → Deployments → Logs. Строка `AI ответил 401` значит неверный ключ,
+`AI ответил 404` — неверный адрес или модель.
