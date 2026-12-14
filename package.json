@@ -1,7 +1,9 @@
 {
   "name": "sozvezdie",
+  "version": "1.0.0",
   "private": true,
+  "description": "Telegram Mini App: трекер привычек, финансы и ИИ-наставник",
   "type": "module",
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=20.12" }
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node server.js", "test": "node --test" }
 }
