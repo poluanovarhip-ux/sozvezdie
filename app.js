@@ -25,6 +25,12 @@ const localNow = (tz, now) => {
 };
 
 export function reminderText(user, slot, date) {
+  const text = baseText(user, slot, date);
+  // Фраза наставника действует только в тот день, когда её составили.
+  return text && user.cheer && user.date === date ? `${text}\n\n${user.cheer}` : text;
+}
+
+function baseText(user, slot, date) {
   // Если сегодня приложение не открывали, все задачи считаются невыполненными.
   if (user.goal && user.date !== date) return slot === 'am' ? 'Доброе утро! Открой приложение, соберу план на сегодня.' : 'Сегодня план ещё не открыт. Загляни хотя бы на пару минут.';
   const left = user.tasks.filter(t => user.date !== date || !t.done);
@@ -93,7 +99,7 @@ export default {
       try { localNow(body.tz, new Date()); } catch { return fail(400); }
       if (!body.tz || !Array.isArray(body.tasks)) return fail(400);
       await env.LIMITS.put(key, JSON.stringify({
-        tz: body.tz, am: time(body.am), pm: time(body.pm), date: String(body.date), goal: !!body.goal, url: origin,
+        tz: body.tz, am: time(body.am), pm: time(body.pm), date: String(body.date), goal: !!body.goal, cheer: String(body.cheer || '').slice(0, 200), url: origin,
         tasks: body.tasks.slice(0, 20).map(t => ({ title: String(t?.title).slice(0, 80), done: !!t?.done })),
       }));
       return fail(200);
