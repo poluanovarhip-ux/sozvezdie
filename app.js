@@ -76,7 +76,7 @@ export async function remind(env, now = new Date()) {
 export default {
   async fetch(request, env) {
     const { pathname, origin } = new URL(request.url);
-    if (!['/api/mentor', '/api/sync', '/api/test'].includes(pathname)) return env.ASSETS.fetch(request);
+    if (!['/api/mentor', '/api/sync', '/api/test', '/api/state'].includes(pathname)) return env.ASSETS.fetch(request);
     if (request.method !== 'POST') return fail(405);
     let body;
     try { body = await request.json(); } catch { return fail(400); }
@@ -86,6 +86,23 @@ export default {
     if (env.ALLOWED_IDS && !env.ALLOWED_IDS.split(',').map(x => x.trim()).includes(String(user.id))) return fail(403);
 
     if (!env.LIMITS) return fail(500);
+
+    // Общие данные пользователя для всех его устройств.
+    if (pathname === '/api/state') {
+      const key = `u:${user.id}`;
+      const saved = JSON.parse((await env.LIMITS.get(key)) || 'null');
+      if (body.data === undefined) {
+        if (!saved) return Response.json({ rev: 0 });
+        return Response.json(saved.rev === body.rev ? { rev: saved.rev } : saved);
+      }
+      if (typeof body.data !== 'string' || body.data.length > 1_500_000) return fail(413);
+      try { if (typeof JSON.parse(body.data)?.done !== 'object') return fail(400); } catch { return fail(400); }
+      // Другое устройство успело раньше: отдаём его версию, клиент объединит.
+      if (saved && saved.rev !== body.rev) return Response.json(saved, { status: 409 });
+      const rev = Math.max(Date.now(), (saved?.rev || 0) + 1);
+      await env.LIMITS.put(key, JSON.stringify({ rev, data: body.data }));
+      return Response.json({ rev });
+    }
 
     if (pathname === '/api/test') {
       const res = await send(env, user.id, 'Проверка связи. Напоминания будут приходить сюда.', origin);

@@ -85,7 +85,7 @@ st.v2=1;st.planned=st.planned||{};
 if(!st.demo&&!st.v4)st.tasks=st.tasks.filter(t=>!(t.id<=6&&TASKS[t.id-1]?.[0]==t.title));
 st.v4=1;if(st.road){const R=st.road;st.goals=[{id:1,goal:R.goal,stages:R.stages,stage:R.stage,from:R.from,s:'will'}];st.planDate=R.date;st.note=R.note;st.road=null}
 if(!Array.isArray(st.chat))st.chat=[];
-const save=()=>{try{localStorage.setItem('szv1',JSON.stringify(st))}catch(e){};clearTimeout(syncT);syncT=setTimeout(sync,800)};
+const save=()=>{try{localStorage.setItem('szv1',JSON.stringify(st))}catch(e){};clearTimeout(syncT);syncT=setTimeout(sync,800);try{if(cloudOn&&JSON.stringify(st)!=lastData){dirty=true;mark_();push()}}catch(e){}};
 let syncT,synced='',remMsg='';
 const log=d=>st.done[d]||[];
 const all=()=>Object.values(st.done).flat();
@@ -236,7 +236,7 @@ function tickStep(id,i){
  else for(const d in st.done)st.done[d]=st.done[d].filter(x=>x.id!=lid)}
 async function newDay(force){
  const G=st.goals,A=active(),today=key();
- if(!A.length||!sample||dayBusy||(!force&&st.planDate==today))return;
+ if((cloudOn&&!syncReady)||!A.length||!sample||dayBusy||(!force&&st.planDate==today))return;
  dayBusy=true;dayErr='';
  if(!force)A.forEach(advance);
  render();
@@ -278,6 +278,57 @@ function goalCard(){
  (active().length?`<section class="card"><span class="mute" role="status">${dayBusy?'Собираю план на сегодня…':esc(dayErr||st.note||'План собирается под все цели сразу.')}</span><div class="chips">${['Слишком легко','Слишком тяжело'].map(f=>`<button data-feel="${f}" ${dayBusy||!sample?'disabled':''}>${f}</button>`).join('')}<button data-day ${dayBusy||!sample?'disabled':''}>Обновить план</button></div></section>`:'')+add}
 function roadCard(){
  return goals().map(g=>`<section class="card"><h2>${esc(g.goal)}</h2>${g.stages.map((x,i)=>{const past=g.finished||i<g.stage;return`<div class="task" style="--c:var(--acc)"><button class="chk" tabindex="-1" style="${past?'background:var(--acc);color:var(--ink)':i>g.stage?'border-color:var(--line)':''}">${past?'✓':i+1}</button><div><b>${esc(x.title)}</b><div class="mute">${esc(x.result)} · ${x.days} дн.</div>${(x.steps||[]).map(p=>`<div class="mute">${p.done?'✓':'•'} ${esc(p.t)}</div>`).join('')}</div></div>`}).join('')}<button data-delaim="${g.id}">Убрать цель</button></section>`).join('')}
+
+/* один аккаунт на всех устройствах: копия данных лежит на сервере */
+const cloudOn=!!window.Telegram?.WebApp?.initData;
+let syncReady=false,syncRev=0,dirty=false,lastData='',pushT,chain=Promise.resolve(),needRender=false,syncMsg='';
+try{syncRev=+localStorage.getItem('szv1_rev')||0;dirty=!!localStorage.getItem('szv1_dirty')}catch(e){}
+const mark_=()=>{try{localStorage.setItem('szv1_rev',syncRev);dirty?localStorage.setItem('szv1_dirty','1'):localStorage.removeItem('szv1_dirty')}catch(e){}};
+const keep=()=>{try{localStorage.setItem('szv1',JSON.stringify(st))}catch(e){}};
+const hasData=x=>!!(x&&(x.introDone||x.tasks?.length||x.goals?.length||x.fin?.ops?.length||x.fin?.goals?.length||Object.values(x.done||{}).some(l=>l.length)));
+const queue=f=>chain=chain.then(f).catch(()=>{syncMsg='Нет связи с сервером, изменения отправятся позже.'});
+const working=()=>busy||dayBusy||impBusy||!!imp;
+function redraw(){const a=document.activeElement;if(a&&/INPUT|SELECT/.test(a.tagName)&&a.type!='checkbox'){needRender=true;return}needRender=false;render()}
+function adopt(x){
+ st=x;st.chat=st.chat||[];st.planned=st.planned||{};st.done=st.done||{};st.tasks=st.tasks||[];keep();
+ syncSpheres();timer=null;skip=[];if(tab=='intro'&&st.introDone)tab='today';redraw()}
+function merge(server,local){
+ const out=server;out.done=out.done||{};
+ for(const d in local.done||{}){const have=out.done[d]||[];out.done[d]=[...have,...local.done[d].filter(x=>!have.some(y=>y.id==x.id))]}
+ out.tasks=[...out.tasks,...(local.tasks||[]).filter(t=>!out.tasks.some(o=>o.id==t.id||o.title==t.title))];
+ const ops=local.fin?.ops||[];if(ops.length){out.fin=out.fin||local.fin;out.fin.ops=[...out.fin.ops,...ops.filter(x=>!out.fin.ops.some(y=>y.id==x.id))]}
+ return out}
+async function call(body){
+ const res=await fetch('/api/state',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:window.Telegram.WebApp.initData,...body})});
+ if(res.status==401){syncMsg='Сессия устарела. Закрой и открой приложение.';throw 0}
+ if(!res.ok&&res.status!=409)throw 0;
+ return{conflict:res.status==409,...await res.json()}}
+async function doPush(again){
+ if(!syncReady||(!syncRev&&!hasData(st)))return;
+ const data=JSON.stringify(st);if(data==lastData){dirty=false;mark_();return}
+ const r=await call({rev:syncRev,data});
+ if(r.conflict){syncRev=r.rev;adopt(merge(JSON.parse(r.data),st));mark_();if(!again)await doPush(true);return}
+ syncRev=r.rev;lastData=data;dirty=JSON.stringify(st)!=data;syncMsg='';mark_()}
+async function doPull(){
+ if(working())return;
+ const r=await call({rev:syncRev});
+ if(r.data){
+  const server=JSON.parse(r.data);
+  if(!syncRev&&!hasData(server)){syncReady=true;syncRev=r.rev;await doPush();return}
+  if(working())return;
+  if(!syncRev){try{if(hasData(st))localStorage.setItem('szv1_backup',JSON.stringify(st))}catch(e){}dirty=false;lastData=r.data;syncRev=r.rev;adopt(server)}
+  else if(dirty){syncRev=r.rev;adopt(merge(server,st))}
+  else{lastData=r.data;syncRev=r.rev;adopt(server)}
+  mark_()}
+ syncMsg='';syncReady=true;await doPush()}
+function push(){if(!cloudOn)return;clearTimeout(pushT);pushT=setTimeout(()=>queue(doPush),600)}
+function pull(){if(cloudOn&&!document.hidden)queue(doPull).then(()=>{if(syncReady)newDay()})}
+if(cloudOn){
+ setInterval(pull,8000);
+ addEventListener('focus',pull);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)queue(doPush);else pull()});
+ try{window.Telegram.WebApp.onEvent('activated',pull)}catch(e){}
+ document.addEventListener('focusout',()=>setTimeout(()=>{if(needRender)redraw()},50))}
 
 /* финансы: суммы в копейках, чтобы не было ошибок округления */
 const CATS=[['base','Обязательное'],...S],CN=Object.fromEntries(CATS);
@@ -357,7 +408,7 @@ function fresh_(){const seen={};for(const o of F().ops){const k=[o.d,o.a,o.type,
  return entries().filter(o=>{const k=[o.d,o.a,o.type,o.note].join('|');if(seen[k]){seen[k]--;return false}return true})}
 function groups(){const g={};for(const o of entries())if(o.type=='out'){const x=g[o.note]=g[o.note]||{n:o.note,c:0,a:0};x.c++;x.a+=o.a}return Object.values(g).sort((a,b)=>b.a-a.a)}
 function impCard(){
- const head=`<h2>Выписка из банка</h2><label for="bank" class="mute">Файл CSV или Excel. Читается на этом устройстве и никуда не отправляется.</label><input type="file" id="bank" accept=".csv,.txt,.xls,.xlsx">${impMsg?`<span class="mute" role="status">${esc(impMsg)}</span>`:''}`;
+ const head=`<h2>Выписка из банка</h2><label for="bank" class="mute">Файл CSV или Excel. Файл читается на этом устройстве, на сервер попадают только записанные операции.</label><input type="file" id="bank" accept=".csv,.txt,.xls,.xlsx">${impMsg?`<span class="mute" role="status">${esc(impMsg)}</span>`:''}`;
  if(!imp)return`<section class="card">${head}</section>`;
  const all_=entries(),neu=fresh_(),g=groups(),unknown=g.filter(x=>x.n&&!(x.n in imp.cats)&&!catFor(x.n)).length;
  const pick=(k,l,none)=>`<label class="row"><span class="mute">${l}</span><select data-col="${k}" style="max-width:60%">${none?'<option value="-1">нет</option>':''}${imp.names.map((n,i)=>`<option value="${i}" ${imp.cols[k]==i?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`;
@@ -541,7 +592,7 @@ me(){
  <section class="card hero"><span class="cap">Уровень ${lvl()} · ${total()} XP</span><h2>${esc(st.name||'Твой профиль')}</h2>${st.about?`<span class="mute">${esc(st.about)}</span>`:'<button data-intro class="pri">Познакомиться с наставником</button>'}<label for="name" class="mute">Как тебя зовут</label><input id="name" value="${esc(st.name)}" maxlength="30"></section>
  <div class="stats">${profile().map(([l,v])=>`<div class="card"><span class="mute">${l}</span><b class="num">${esc(v)}</b></div>`).join('')}</div>
  ${remind()}
- <details class="card" ${flash?'open':''}><summary class="mute">Дополнительные настройки</summary><div class="extra"><button data-intro>Пройти знакомство заново</button><button data-reset="1">${flash=='1'?'Заменить мои данные на демо? Нажми ещё раз':'Демо-данные'}</button><button data-reset="0" style="color:var(--body)">${flash=='0'?'Точно стереть всё? Нажми ещё раз':'Стереть все данные'}</button><span class="mute">Данные хранятся только на этом устройстве.</span></div></details>`}};
+ <details class="card" ${flash?'open':''}><summary class="mute">Дополнительные настройки</summary><div class="extra"><button data-intro>Пройти знакомство заново</button><button data-reset="1">${flash=='1'?'Заменить мои данные на демо? Нажми ещё раз':'Демо-данные'}</button><button data-reset="0" style="color:var(--body)">${flash=='0'?'Точно стереть всё? Нажми ещё раз':'Стереть все данные'}</button><span class="mute">${cloudOn?syncMsg||'Данные синхронизируются между твоими устройствами через сервер приложения.':'Данные хранятся только на этом устройстве.'}</span></div></details>`}};
 const clock=()=>{const s=Math.max(0,Math.round((timer.end-Date.now())/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 setInterval(()=>{const c=document.getElementById('clock');if(c&&timer)c.textContent=clock()},500);
 function render(){
@@ -601,6 +652,7 @@ syncSpheres();if(needIntro())tab='intro';
 render();
 sync();
 newDay();
+pull();
 </script>
 
 </body>

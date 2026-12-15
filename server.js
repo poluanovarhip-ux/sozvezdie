@@ -37,7 +37,7 @@ createServer(async (req, res) => {
     let size = 0;
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > 100_000) { res.writeHead(413).end(); return; }
+      if (size > (req.url === '/api/state' ? 3_000_000 : 100_000)) { res.writeHead(413).end(); return; }
       chunks.push(chunk);
     }
     const url = new URL(req.url, publicUrl || `https://${req.headers.host}`);
