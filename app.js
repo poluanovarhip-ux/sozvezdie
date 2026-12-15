@@ -1,4 +1,7 @@
 // Логика мини-аппки: проверяет, что запрос пришёл из Telegram, шлёт напоминания и ходит к ИИ.
+import { timingSafeEqual } from 'node:crypto';
+import { status, takeQuota, createInvoice } from './payments.js';
+
 const enc = new TextEncoder();
 const hmac = async (key, data) => {
   const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -12,11 +15,28 @@ export async function checkUser(initData, botToken) {
   const check = [...p].map(([k, v]) => `${k}=${v}`).sort().join('\n');
   const sign = await hmac(await hmac(enc.encode('WebAppData'), botToken), check);
   const hex = [...sign].map(b => b.toString(16).padStart(2, '0')).join('');
-  if (hex !== hash || Date.now() / 1000 - Number(p.get('auth_date')) > 86400) return null;
-  try { return JSON.parse(p.get('user')); } catch { return null; }
+  const a = Buffer.from(hex), b = Buffer.from(String(hash || ''));
+  if (a.length !== b.length || !timingSafeEqual(a, b) || !(Date.now() / 1000 - Number(p.get('auth_date')) <= 86400)) return null;
+  try {
+    const user = JSON.parse(p.get('user'));
+    return Number.isSafeInteger(user?.id) && user.id > 0 ? user : null; // id попадает в ключи хранилища
+  } catch { return null; }
 }
 
 const fail = status => new Response(null, { status });
+const parse = s => { try { return JSON.parse(s); } catch { return null; } };
+
+// Ограничение частоты запросов на человека: не больше max за окно.
+const hits = new Map();
+function limited(id, name, max, windowMs = 60_000) {
+  const k = `${id}:${name}`, now = Date.now(), list = (hits.get(k) || []).filter(t => now - t < windowMs);
+  const over = list.length >= max;
+  if (!over) list.push(now);
+  hits.set(k, list);
+  if (hits.size > 5000) for (const [key, v] of hits) if (!v.length || now - v[v.length - 1] > 3_600_000) hits.delete(key);
+  return over;
+}
+const LIMITS_PER_MIN = { '/api/state': 60, '/api/mentor': 20, '/api/sub': 20, '/api/sync': 30, '/api/test': 5, '/api/export': 3, '/api/erase': 3 };
 
 const localNow = (tz, now) => {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -76,7 +96,7 @@ export async function remind(env, now = new Date()) {
 export default {
   async fetch(request, env) {
     const { pathname, origin } = new URL(request.url);
-    if (!['/api/mentor', '/api/sync', '/api/test', '/api/state'].includes(pathname)) return env.ASSETS.fetch(request);
+    if (!Object.keys(LIMITS_PER_MIN).includes(pathname)) return env.ASSETS.fetch(request);
     if (request.method !== 'POST') return fail(405);
     let body;
     try { body = await request.json(); } catch { return fail(400); }
@@ -86,21 +106,56 @@ export default {
     if (env.ALLOWED_IDS && !env.ALLOWED_IDS.split(',').map(x => x.trim()).includes(String(user.id))) return fail(403);
 
     if (!env.LIMITS) return fail(500);
+    if (limited(user.id, pathname, LIMITS_PER_MIN[pathname], pathname === '/api/export' || pathname === '/api/erase' ? 3_600_000 : 60_000)) return fail(429);
+
+    // Подписка: состояние и ссылка на оплату звёздами.
+    if (pathname === '/api/sub') {
+      const st = await status(env, user.id);
+      if (body.action !== 'invoice') return Response.json(st);
+      if (st.pro) return Response.json({ ...st, error: 'already' }, { status: 409 }); // чтобы не оплатили дважды
+      const link = await createInvoice(env, user);
+      return link ? Response.json({ ...st, link }) : fail(502);
+    }
+
+    // Свои данные: отправить файлом в чат и удалить с сервера.
+    if (pathname === '/api/export') {
+      const saved = parse(await env.LIMITS.get(`u:${user.id}`));
+      if (!saved) return fail(404);
+      const form = new FormData();
+      form.set('chat_id', String(user.id));
+      form.set('caption', 'Твои данные из «Созвездия».');
+      form.set('document', new Blob([saved.data], { type: 'application/json' }), 'sozvezdie-data.json');
+      const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendDocument`, { method: 'POST', body: form, signal: AbortSignal.timeout(30_000) }).catch(() => null);
+      return fail(res?.ok ? 200 : 502);
+    }
+    if (pathname === '/api/erase') {
+      if (body.confirm !== true) return fail(400);
+      // Платёжные записи остаются: они нужны для возвратов и учёта.
+      await env.LIMITS.delete(`u:${user.id}`);
+      await env.LIMITS.delete(`r:${user.id}`);
+      await env.LIMITS.flush?.();
+      return fail(200);
+    }
 
     // Общие данные пользователя для всех его устройств.
     if (pathname === '/api/state') {
       const key = `u:${user.id}`;
-      const saved = JSON.parse((await env.LIMITS.get(key)) || 'null');
+      const saved = parse(await env.LIMITS.get(key));
       if (body.data === undefined) {
         if (!saved) return Response.json({ rev: 0 });
         return Response.json(saved.rev === body.rev ? { rev: saved.rev } : saved);
       }
       if (typeof body.data !== 'string' || body.data.length > 1_500_000) return fail(413);
-      try { if (typeof JSON.parse(body.data)?.done !== 'object') return fail(400); } catch { return fail(400); }
-      // Другое устройство успело раньше: отдаём его версию, клиент объединит.
-      if (saved && saved.rev !== body.rev) return Response.json(saved, { status: 409 });
-      const rev = Math.max(Date.now(), (saved?.rev || 0) + 1);
-      await env.LIMITS.put(key, JSON.stringify({ rev, data: body.data }));
+      if (typeof parse(body.data)?.done !== 'object') return fail(400);
+      // Проверка версии и запись за один шаг: два устройства не затрут друг друга.
+      let conflict = null, rev = 0;
+      await env.LIMITS.update(key, cur => {
+        const now = parse(cur);
+        if (now && now.rev !== body.rev) { conflict = now; return undefined; }
+        rev = Math.max(Date.now(), (now?.rev || 0) + 1);
+        return JSON.stringify({ rev, data: body.data });
+      });
+      if (conflict) return Response.json(conflict, { status: 409 });
       return Response.json({ rev });
     }
 
@@ -126,16 +181,9 @@ export default {
     if (!Array.isArray(turns) || turns.length > 20 || JSON.stringify(turns).length > 30000 ||
         !turns.every(t => ['user', 'assistant'].includes(t?.role) && typeof t.content === 'string')) return fail(400);
 
-    // Дневной лимит на человека, чтобы чужие не потратили твой баланс.
-    const key = `${user.id}:${new Date().toISOString().slice(0, 10)}`;
-    const used = Number(await env.LIMITS.get(key)) || 0;
-    if (used >= Number(env.DAILY_LIMIT || 30)) return fail(429);
-    // Общий лимит на всех, чтобы баланс не кончился за один день.
-    const allKey = `all:${new Date().toISOString().slice(0, 10)}`;
-    const total = Number(await env.LIMITS.get(allKey)) || 0;
-    if (total >= Number(env.GLOBAL_LIMIT || 300)) return fail(429);
-    await env.LIMITS.put(key, String(used + 1), { expirationTtl: 172800 });
-    await env.LIMITS.put(allKey, String(total + 1), { expirationTtl: 172800 });
+    // Лимиты: у бесплатных и подписчиков разные, плюс общий потолок на день.
+    const refusal = await takeQuota(env, user.id);
+    if (refusal) return fail(refusal === 'free_limit' ? 402 : 429);
 
     let res;
     try {
