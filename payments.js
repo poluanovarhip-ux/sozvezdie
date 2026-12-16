@@ -1,3 +1,4 @@
+import {audit} from './security.js';
 import { tariffs, redeem } from './admin-business.js';
 import { validId, resetChat, userPanel, confirmUserAction, consumeAction } from './admin-users.js';
 // Подписка за звёзды Telegram (XTR): счёт, проверка платежа, лимиты ИИ, команды владельца.
@@ -158,12 +159,10 @@ async function adminCommand(env, msg, cmd, args) {
     const rec = parse(await env.LIMITS.get(`pay:${charge}`));
     if (!rec) return reply('Платёж с таким ID не найден.');
     if (rec.refunded) return reply('Этот платёж уже возвращён.');
+    let acquired=false;await env.LIMITS.update('refund-pending:'+charge,v=>{if(v)return undefined;acquired=true;return '1'});if(!acquired)return reply('Возврат уже начат; требуется сверка.');env.LIMITS.flush?.();
     const r = await tg(env, 'refundStarPayment', { user_id: Number(rec.uid), telegram_payment_charge_id: charge });
-    if (!r.ok) return reply('Telegram отказал: ' + r.description);
-    await env.LIMITS.put(`pay:${charge}`, JSON.stringify({ ...rec, refunded: true }));
-    const sub = parse(await env.LIMITS.get(`sub:${rec.uid}`));
-    if(rec.count)await env.LIMITS.update(`credits:${rec.uid}`,v=>String(Math.max(0,(Number(v)||0)-rec.count)));
-    else if (sub?.charge === charge) await grant(env, rec.uid, rec.previousUntil||Date.now());
+    if (!r.ok) return reply('Возврат не подтверждён. Требуется сверка.');
+    env.LIMITS.transaction(tx=>{tx.put(`pay:${charge}`,JSON.stringify({...rec,refunded:true}));const sub=parse(tx.get(`sub:${rec.uid}`));if(rec.count)tx.put(`credits:${rec.uid}`,String(Math.max(0,(Number(tx.get(`credits:${rec.uid}`))||0)-rec.count)));else if(sub?.charge===charge)tx.put(`sub:${rec.uid}`,JSON.stringify({until:rec.previousUntil||Date.now()}));});
     await env.LIMITS.flush?.();
     return reply('Звёзды возвращены, доступ закрыт.');
   }
@@ -190,6 +189,7 @@ export async function handleUpdate(env, u, publicUrl) {
   if(u.callback_query){
     const q=u.callback_query;
     if(!c.admins.includes(String(q.from?.id))||q.message?.chat?.type!=='private'||String(q.message.chat.id)!==String(q.from.id))return tg(env,'answerCallbackQuery',{callback_query_id:q.id,text:'Нет доступа',show_alert:true});
+    if(!await env.LIMITS.get('bot-admin:'+q.from.id))return tg(env,'answerCallbackQuery',{callback_query_id:q.id,text:'Войди через веб-админку заново',show_alert:true});
     const menu=/^usr:(chat|intro|quota|gift):(\d{1,16})$/.exec(q.data||'');
     const decision=/^usr-(ok|no):([a-f0-9-]{36})$/.exec(q.data||'');
     if(menu||decision){
@@ -232,7 +232,7 @@ export async function handleUpdate(env, u, publicUrl) {
   const link = path => (publicUrl ? `${publicUrl}${path}` : '(нет адреса сервера)');
 
   if (cmd==='/admin' && c.admins.includes(String(msg.from.id)) && publicUrl) return reply(HELP_ADMIN,{reply_markup:{inline_keyboard:[[{text:'Открыть админ-панель',web_app:{url:publicUrl+'/admin'}}]]}});
-  if (c.admins.includes(String(msg.from.id)) && ['/stats', '/grant', '/refund', '/admin','/finance','/payments','/restorequota','/user','/resetchat','/resetintro'].includes(cmd)) return adminCommand(env, msg, cmd, args);
+  if (c.admins.includes(String(msg.from.id)) && ['/stats', '/grant', '/refund', '/admin','/finance','/payments','/restorequota','/user','/resetchat','/resetintro'].includes(cmd)) {if(!await env.LIMITS.get('bot-admin:'+msg.from.id)){await audit(env,String(msg.from.id),'bot_admin_locked');return reply('Сначала войди в веб-админку через /admin.');}return adminCommand(env, msg, cmd, args);}
   if (cmd === '/terms') return reply(`Условия использования: ${link('/terms')}\nПодписка стоит ${c.price} ⭐ за 30 дней и продлевается автоматически.`);
   if (cmd === '/privacy') return reply(`Политика конфиденциальности: ${link('/privacy')}`);
   if (cmd === '/paysupport' || cmd === '/support') {

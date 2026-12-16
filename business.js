@@ -4,13 +4,13 @@ export const month = () => new Date().toISOString().slice(0,7);
 export const day = () => new Date().toISOString().slice(0,10);
 export const packages = [{count:50,price:150},{count:100,price:280},{count:300,price:750}];
 export function reserveMoney(tx,env,id,pro,factor=1){
- const cost=Number(env.AI_RESERVE_MICRO_BYN)*factor, cap=Number(env.AI_MONTH_MICRO_BYN), personal=Number(pro?env.AI_PRO_MICRO_BYN:env.AI_FREE_MICRO_BYN);
+ const cost=Number(env.AI_RESERVE_MICRO_BYN)*factor, cap=Math.min(Number(env.AI_MONTH_MICRO_BYN),parse(tx.get("security:limits"))?.cap??Infinity), personal=Number(pro?env.AI_PRO_MICRO_BYN:env.AI_FREE_MICRO_BYN);
  if(![cost,cap,personal].every(v=>Number.isSafeInteger(v)&&v>0)) return 'budget';
  const keys=[`money:${month()}`,`money:${month()}:${id}`], limits=[cap,personal];
  if(keys.some((k,i)=>(Number(tx.get(k))||0)+cost>limits[i]))return 'budget';
  keys.forEach(k=>tx.put(k,String((Number(tx.get(k))||0)+cost)));return null;
 }
-export function activity(env,id){const d=day();env.LIMITS.transaction(tx=>{if(!tx.get(`first:${id}`))tx.put(`first:${id}`,d);tx.put(`active:${d}:${id}`,'1')});}
+export function activity(env,id){const d=day();env.LIMITS.transaction(tx=>{if(!tx.get(`first:${id}`))tx.put(`first:${id}`,d);tx.put(`active:${d}:${id}`,'1',90*86400)});}
 export async function dashboard(env){
  const list=async p=>(await env.LIMITS.list({prefix:p})).keys.map(x=>x.name);
  const first=await list('first:'), active=await list('active:'), now=Date.now(), d=day();

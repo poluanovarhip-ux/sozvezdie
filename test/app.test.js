@@ -18,7 +18,7 @@ const sign = id => {
 };
 const dir = () => mkdtempSync(join(tmpdir(), 's-'));
 const mkEnv = (extra = {}) => ({ BOT_TOKEN: token, API_KEY: 'k', AI_URL: 'https://ai.test', AI_MODEL: 'm',
-  AI_RESERVE_MICRO_BYN:100, AI_MONTH_MICRO_BYN:100000, AI_PRO_MICRO_BYN:10000, AI_FREE_MICRO_BYN:10000, FREE_LIMIT: '2', PRO_LIMIT: '4', PRICE_STARS: '150', ADMIN_ID: '1', LIMITS: createStore(dir(), 'secret-key-for-tests'), ...extra });
+  AI_RESERVE_MICRO_BYN:100, AI_MONTH_MICRO_BYN:100000, AI_PRO_MICRO_BYN:10000, AI_FREE_MICRO_BYN:10000, FREE_LIMIT: '2', PRO_LIMIT: '4', PRICE_STARS: '150', ADMIN_ID: '1', ADMIN_PIN:'test-pin-123', LIMITS: createStore(dir(), 'secret-key-for-tests'), ...extra });
 const post = (env, path, body) => app.fetch(new Request('https://x' + path, { method: 'POST', body: JSON.stringify(body) }), env);
 
 let calls;
@@ -91,10 +91,14 @@ test('команды владельца доступны только ему', a
   await handleUpdate(env, cmd(5, '/grant 5 30'), 'https://x');
   assert.equal(await env.LIMITS.get('sub:5'), null);
   await handleUpdate(env, cmd(1, '/grant 5 30'), 'https://x');
+  assert.equal(await env.LIMITS.get('sub:5'),null);
+  await env.LIMITS.put('bot-admin:1','1',{expirationTtl:900});
+  await handleUpdate(env, cmd(1, '/grant 5 30'), 'https://x');
   assert.ok(JSON.parse(await env.LIMITS.get('sub:5')).until > Date.now());
   await handleUpdate(env, pay(7, 'r1'), 'https://x');
   await handleUpdate(env, cmd(6, '/refund r1'), 'https://x');
   assert.ok(JSON.parse(await env.LIMITS.get('sub:7')).until > Date.now());
+  await env.LIMITS.put('bot-admin:1','1',{expirationTtl:900});
   await handleUpdate(env, cmd(1, '/refund r1'), 'https://x');
   assert.ok(calls.some(c => c.method === 'refundStarPayment'));
   assert.ok(JSON.parse(await env.LIMITS.get('sub:7')).until <= Date.now());
@@ -140,8 +144,8 @@ test('параллельные запросы не превышают квоту
   const results = await Promise.all(Array.from({length:8},()=>post(env,'/api/mentor',{initData:sign(7),turns:[{role:'user',content:'hi'}]})));
   assert.equal(results.filter(r=>r.status===200).length,2);
 });
-test('money ceiling fails closed and persists',async()=>{mockFetch();const env=mkEnv({AI_MONTH_MICRO_BYN:700});const ask=()=>post(env,'/api/mentor',{initData:sign(88),turns:[{role:'user',content:'hi'}]});assert.equal((await ask()).status,200);assert.equal((await ask()).status,429);assert.equal(await env.LIMITS.get('money:'+new Date().toISOString().slice(0,7)),'700');});
-test('admin endpoint protected',async()=>{mockFetch();const env=mkEnv();assert.equal((await post(env,'/api/admin',{initData:sign(7)})).status,403);assert.equal((await post(env,'/api/admin',{initData:sign(1)})).status,200);});
+test('money ceiling fails closed and persists',async()=>{mockFetch();const env=mkEnv({AI_MONTH_MICRO_BYN:700});const ask=()=>post(env,'/api/mentor',{initData:sign(88),turns:[{role:'user',content:'hi'}]});assert.equal((await ask()).status,200);const denied=await ask();assert.equal(denied.status,503);assert.equal((await denied.json()).error,'unavailable');assert.equal(await env.LIMITS.get('money:'+new Date().toISOString().slice(0,7)),'700');});
+test('admin endpoint protected',async()=>{mockFetch();const env=mkEnv();assert.equal((await post(env,'/api/admin',{initData:sign(7)})).status,403);assert.equal((await post(env,'/api/admin',{initData:sign(1)})).status,403);});
 test('package invoice credits only once',async()=>{mockFetch();const env=mkEnv();await post(env,'/api/sub',{initData:sign(7),action:'invoice',count:50});const inv=calls.find(c=>c.method==='createInvoiceLink').body;assert.equal(inv.subscription_period,undefined);await handleUpdate(env,pay(7,'pack',inv.payload));await handleUpdate(env,pay(7,'pack',inv.payload));assert.equal(await env.LIMITS.get('credits:7'),'50');});
 test('encrypted backup restores',async()=>{const s=createStore(dir(),'secret-key-for-tests');await s.put('k','value');const path=s.backup();const target=dir();writeFileSync(join(target,'data.json'),readFileSync(path));assert.equal(await createStore(target,'secret-key-for-tests').get('k'),'value');});
 
@@ -149,14 +153,14 @@ test('support copies exact charge; admin refund buttons require confirmation and
  mockFetch();const env=mkEnv();const charge='x'.repeat(120);await handleUpdate(env,pay(7,charge));
  const cmd=(id,text)=>({message:{chat:{id,type:'private'},from:{id},text}});
  await handleUpdate(env,cmd(7,'/paysupport'));assert.ok(calls.at(-1).body.text.endsWith(charge));assert.equal(calls.at(-1).body.reply_markup.inline_keyboard[0][0].copy_text.text,charge);
- await handleUpdate(env,cmd(1,'/payments'));const data=calls.at(-1).body.reply_markup.inline_keyboard[1][0].callback_data;assert.ok(Buffer.byteLength(data)<=64);
+ await env.LIMITS.put('bot-admin:1','1',{expirationTtl:900});await handleUpdate(env,cmd(1,'/payments'));const data=calls.at(-1).body.reply_markup.inline_keyboard[1][0].callback_data;assert.ok(Buffer.byteLength(data)<=64);
  const cb=(id,data)=>({callback_query:{id:'q',from:{id},message:{chat:{id,type:'private'},message_id:1},data}});
  await handleUpdate(env,cb(7,data));assert.equal(calls.at(-1).body.text,'Нет доступа');
- await handleUpdate(env,cb(1,data));assert.equal(calls.filter(c=>c.method==='refundStarPayment').length,0);
+ await env.LIMITS.put('bot-admin:1','1',{expirationTtl:900});await handleUpdate(env,cb(1,data));assert.equal(calls.filter(c=>c.method==='refundStarPayment').length,0);
  const confirm=calls.at(-1).body.reply_markup.inline_keyboard[0][0].callback_data;
  await handleUpdate(env,cb(1,confirm));await handleUpdate(env,cb(1,confirm));assert.equal(calls.filter(c=>c.method==='refundStarPayment').length,1);
 });
-test('refund accepts trailing punctuation',async()=>{mockFetch();const env=mkEnv();await handleUpdate(env,pay(7,'abc'));await handleUpdate(env,{message:{chat:{id:1,type:'private'},from:{id:1},text:'/refund abc.'}});assert.equal(JSON.parse(await env.LIMITS.get('pay:abc')).refunded,true);});
+test('refund accepts trailing punctuation',async()=>{mockFetch();const env=mkEnv();await handleUpdate(env,pay(7,'abc'));await env.LIMITS.put('bot-admin:1','1',{expirationTtl:900});await handleUpdate(env,{message:{chat:{id:1,type:'private'},from:{id:1},text:'/refund abc.'}});assert.equal(JSON.parse(await env.LIMITS.get('pay:abc')).refunded,true);});
 
 test('V5 failed provider and malformed JSON restore user quota but retain money',async()=>{
  const env=mkEnv();const ask=()=>post(env,'/api/mentor',{initData:sign(71),turns:[{role:'user',content:'hi'}]});
@@ -174,8 +178,8 @@ test('V7 five sequential turns with V3-compatible alternating roles',async()=>{
 });
 test('V7 empty provider response restores quota; content parts accepted',async()=>{
  const env=mkEnv({FREE_LIMIT:'5'});const ask=()=>post(env,'/api/mentor',{initData:sign(1234),turns:[{role:'assistant',content:'Привет'},{role:'user',content:'Хочу план'}]});
- globalThis.fetch=async()=>Response.json({choices:[{finish_reason:'length',message:{content:''}}]});let r=await ask();assert.equal(r.status,502);let a=await r.json();assert.equal(a.error,'token_limit');assert.equal(a.quota.left,5);
- assert.equal((await ask()).status,503);clearAI(env);
+ globalThis.fetch=async()=>Response.json({choices:[{finish_reason:'length',message:{content:''}}]});let r=await ask();assert.equal(r.status,502);let a=await r.json();assert.equal(a.error,'unavailable');assert.equal(a.quota.left,5);
+ const paused=await ask();assert.equal(paused.status,503);assert.equal((await paused.json()).error,'unavailable');clearAI(env);
  globalThis.fetch=async()=>Response.json({choices:[{finish_reason:'stop',message:{content:[{type:'text',text:'Расскажи, сколько времени есть.'}]}}]});r=await ask();assert.equal(r.status,200);assert.equal((await r.json()).quota.left,4);
 });
 
@@ -185,7 +189,7 @@ test('V8.1 admin reset: confirmation, permissions, stale device, preserved data'
  const saved=await (await post(env,'/api/state',{initData,data:JSON.stringify(original),rev:0})).json();
  const command=(id,text)=>handleUpdate(env,{message:{from:{id},chat:{id,type:'private'},text}});
  await command(77,'/resetchat 77');assert.equal(JSON.parse(JSON.parse(await env.LIMITS.get('u:77')).data).chat.length,1);
- await command(1,'/resetchat 77');const button=calls.at(-1).body.reply_markup.inline_keyboard[0][0].callback_data;
+ await env.LIMITS.put('bot-admin:1','1',{expirationTtl:900});await command(1,'/resetchat 77');const button=calls.at(-1).body.reply_markup.inline_keyboard[0][0].callback_data;
  const click=(id,data)=>handleUpdate(env,{callback_query:{id:'q',from:{id},message:{chat:{id,type:'private'},message_id:1},data}});
  await click(77,button);assert.equal(JSON.parse(JSON.parse(await env.LIMITS.get('u:77')).data).chat.length,1);
  await click(1,button);const after=JSON.parse(await env.LIMITS.get('u:77'));const state=JSON.parse(after.data);
@@ -197,7 +201,7 @@ test('V8.1 admin reset: confirmation, permissions, stale device, preserved data'
 });
 
 test('web admin: authorization, user listing, one-time quota restoration',async()=>{
- const env=mkEnv();const call=(id,action,extra={})=>post(env,'/api/admin-web',{initData:sign(id),action,...extra});
+ const env=mkEnv();let session;const call=(id,action,extra={})=>post(env,'/api/admin-web',{initData:sign(id),action,session,...extra});session=(await (await call(1,'login',{pin:'test-pin-123'})).json()).token;
  await env.LIMITS.put('first:7','2026-12-01');const k='7:'+new Date().toISOString().slice(0,7);await env.LIMITS.put(k,'2');
  assert.equal((await call(7,'users')).status,403);
  assert.equal((await (await call(1,'users')).json()).rows[0].id,'7');
@@ -206,3 +210,18 @@ test('web admin: authorization, user listing, one-time quota restoration',async(
  assert.equal((await call(1,'execute',{token:p.token})).status,409);
  assert.equal((await (await call(1,'audit')).json()).rows.length,1);
 });
+
+test('V10 PIN, session, bound confirmation, replay, kill switch',async()=>{
+ const env=mkEnv();const call=(action,extra={})=>post(env,'/api/admin-web',{initData:sign(1),action,...extra});
+ assert.equal((await call('security')).status,401);assert.equal((await call('login',{pin:'wrong'})).status,403);
+ const session=(await (await call('login',{pin:'test-pin-123'})).json()).token;
+ const change={action:'security-save',cap:10000,disabled:true,confirm:true};
+ const confirmation=(await (await call('prepare-change',{session,change})).json()).token;
+ assert.equal((await call('security-save',{session,confirmation,cap:10001,disabled:true,confirm:true})).status,409);
+ assert.equal((await call('security-save',{session,confirmation,cap:10000,disabled:true,confirm:true})).status,200);
+ assert.equal((await call('security-save',{session,confirmation,cap:10000,disabled:true,confirm:true})).status,409);
+ assert.equal((await post(env,'/api/mentor',{initData:sign(8),turns:[{role:'user',content:'hi'}]})).status,503);
+});
+test('V10 state validation and deletion tombstone',async()=>{const env=mkEnv();const initData=sign(8);assert.equal((await post(env,'/api/state',{initData,rev:0,data:'{"done":{},"tasks":{}}'})).status,400);assert.equal((await post(env,'/api/erase',{initData,confirm:true})).status,200);assert.equal((await post(env,'/api/state',{initData,rev:0,data:'{"done":{}}'})).status,410);});
+
+test('bot admin unlock requires web PIN and logout revokes access',async()=>{mockFetch();const env=mkEnv();const call=(action,extra)=>post(env,'/api/admin-web',{initData:sign(1),action,...extra});const cmd=()=>handleUpdate(env,{message:{chat:{id:1,type:'private'},from:{id:1},text:'/grant 9 30'}});await cmd();assert.equal(await env.LIMITS.get('sub:9'),null);const login=await call('login',{pin:'test-pin-123'});const {token}=await login.json();await cmd();assert.ok(await env.LIMITS.get('sub:9'));await call('logout',{session:token});assert.equal(await env.LIMITS.get('bot-admin:1'),null);});

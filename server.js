@@ -1,4 +1,5 @@
 import { tariffs } from './admin-business.js';
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import app, { remind } from './app.js';
@@ -32,7 +33,7 @@ const env = {
   FREE_GLOBAL_MONTH: e.FREE_GLOBAL_MONTH,
   PRO_GLOBAL_MONTH: e.PRO_GLOBAL_MONTH,
   ALLOWED_IDS: e.ALLOWED_IDS,
-  ADMIN_ID: e.ADMIN_ID,
+  ADMIN_ID: e.ADMIN_ID, ADMIN_PIN:e.ADMIN_PIN,
   SUPPORT_CONTACT: e.SUPPORT_CONTACT,
   LIMITS: store,
   ASSETS: {
@@ -55,13 +56,13 @@ for (const name of ['BOT_TOKEN', 'API_KEY']) if (!env[name]) console.warn(`Не 
 if (!env.ADMIN_ID) console.warn('Не задан ADMIN_ID: команды /stats, /grant, /refund недоступны.');
 
 // Что настроено (без самих ключей): открывается по адресу /status
-const status = { version: 'pilot-v9', bot: null, aiKey: Boolean(env.API_KEY) };
-console.log('Sozvezdie pilot-v9 Admin Tools');
+const status = { version: 'pilot-v10.3', bot: null, aiKey: Boolean(env.API_KEY) };
+console.log('Sozvezdie pilot-v10.3 Admin Tools');
 const publicUrl = e.PUBLIC_URL || (e.RAILWAY_PUBLIC_DOMAIN ? `https://${e.RAILWAY_PUBLIC_DOMAIN}` : '');
 
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://telegram.org https://cdn.jsdelivr.net",
+  "script-src 'self' https://telegram.org",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src https://fonts.gstatic.com",
   "img-src 'self' data:",
@@ -70,7 +71,10 @@ const CSP = [
   "base-uri 'none'", "object-src 'none'", "form-action 'none'",
 ].join('; ');
 
-createServer(async (req, res) => {
+let inflight=0;
+const server=createServer({requestTimeout:30000,headersTimeout:10000},async (req, res) => {
+  if(inflight>=64){res.writeHead(503).end();return;} inflight++;
+  try {
   try {
     const chunks = [];
     let size = 0;
@@ -91,16 +95,19 @@ createServer(async (req, res) => {
       'strict-transport-security': 'max-age=31536000',
       'permissions-policy': 'camera=(), microphone=(), geolocation=()',
     });
-    if (String(headers['content-type']).startsWith('text/html')) headers['content-security-policy'] = CSP;
+    let output=Buffer.from(await response.arrayBuffer());
+    if (String(headers['content-type']).startsWith('text/html')) {const nonce=randomBytes(18).toString('base64');headers['content-security-policy']=CSP.replace("script-src 'self'","script-src 'self' 'nonce-"+nonce+"'");output=Buffer.from(output.toString().replaceAll('<script>', '<script nonce="'+nonce+'">'));}
     if (url.pathname.startsWith('/api/')) headers['cache-control'] = 'no-store';
     res.writeHead(response.status, headers);
-    res.end(Buffer.from(await response.arrayBuffer()));
+    res.end(output);
   } catch (err) {
     console.error(err.message);
     if (!res.headersSent) res.writeHead(500);
     res.end();
   }
-}).listen(Number(e.PORT) || 3000, '0.0.0.0', () => console.log('Сервер запущен'));
+} finally {inflight--;}
+});
+server.maxConnections=128;server.listen(Number(e.PORT) || 3000, '0.0.0.0', () => console.log('Сервер запущен'));
 
 // При остановке (например, при деплое) дописываем данные на диск.
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { store.flush(); process.exit(0); });

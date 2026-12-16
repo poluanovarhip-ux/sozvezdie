@@ -56,7 +56,7 @@ export function createStore(dir, secret = '') {
     transaction(fn) {
       const previous = data;
       data = { ...data };
-      const tx = { get: k => alive(k) ? data[k].v : null, put: (k,v) => { data[k] = {v, exp:0}; } };
+      const tx = { get: k => alive(k) ? data[k].v : null, put: (k,v,ttl) => { data[k] = {v, exp:ttl?Date.now()+ttl*1000:0}; } };
       try { const result = fn(tx); dirty = true; flush(); return result; }
       catch (err) { data = previous; dirty = true; throw err; }
     },
@@ -64,7 +64,7 @@ export function createStore(dir, secret = '') {
       if(!key)throw new Error('Encryption required');
       const folder=join(dir,'backups');mkdirSync(folder,{recursive:true,mode:0o700});
       const name=new Date().toISOString().replace(/[:.]/g,'-')+'.szv';
-      const target=join(folder,name);writeFileSync(target+'.tmp',serialize(),{mode:0o600});renameSync(target+'.tmp',target);
+      const target=join(folder,name);writeFileSync(target+'.tmp',serialize(),{mode:0o600});const check=readFileSync(target+'.tmp');const d=createDecipheriv('aes-256-gcm',key,check.subarray(4,16));d.setAuthTag(check.subarray(16,32));JSON.parse(Buffer.concat([d.update(check.subarray(32)),d.final()]));renameSync(target+'.tmp',target);
       for(const old of readdirSync(folder).filter(x=>x.endsWith('.szv')).sort().slice(0,-7))unlinkSync(join(folder,old));
       return target;
     },
