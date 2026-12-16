@@ -15,3 +15,11 @@ AI_RESERVE_MICRO_BYN — подтверждённая верхняя стоим�
 
 ## Pilot V4 — AI
 Server prompts in prompts.js, four explicit modes, bounded context, JSON validation, free plan required when two requests remain or fourth user turn, authoritative quota display, 45-second upstream timeout. Existing quotas and payment settings unchanged. No automatic retry (avoids extra API costs). Invalid or failed responses still consume reserved quota; plan generation is not guaranteed if provider fails. Live AIAI compatibility, response quality and latency require staging tests. Deploy frontend and backend together. No new environment variables.
+
+## Pilot V5 — quota recovery
+- Restore user quota or purchased credit on handled provider/network/JSON errors; retain monetary reserve and global attempt counter.
+- Timeout 120s; forced plan output budget 2200 tokens. Accept JSON surrounded by prose when parseable.
+- Error codes and updated quota returned to UI; logs contain mode and failure category, not prompts or secrets.
+- Admin private bot command `/restorequota ID 3` restores up to three used monthly requests; does not change monetary reserves. Verify ID and count before use.
+- Existing Railway budget variables remain required. A user who exhausted monetary reserve can still be blocked even with restored quota. No automatic historical restoration.
+- 18 local tests passed with mocked APIs. Live AIAI, crash recovery, persistent idempotency and fallback plan generation not implemented/verified. No guarantee of plan within five requests.

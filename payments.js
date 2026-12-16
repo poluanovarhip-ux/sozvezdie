@@ -31,7 +31,7 @@ export async function status(env, id) {
 }
 
 // Занимает один запрос к ИИ. Возвращает null, если можно, иначе причину отказа.
-export async function takeQuota(env, id) {
+export async function takeQuota(env, id, receipt = {}) {
   const c = config(env), sub = await getSub(env, id), limit = sub ? c.pro : c.free;
   const month = today().slice(0,7), mine = `${id}:${month}`;
   const all = `budget:${sub ? 'pro' : 'free'}:${month}`;
@@ -41,9 +41,20 @@ export async function takeQuota(env, id) {
     if (used >= limit && credits<=0) return sub ? 'pro_limit' : 'free_limit';
     if (total >= num(sub ? env.PRO_GLOBAL_MONTH : env.FREE_GLOBAL_MONTH, sub ? 1500 : 1000)) return 'global';
     const money=reserveMoney(tx,env,id,Boolean(sub)); if(money)return money;
+    Object.assign(receipt,{mine,credit:used>=limit,id});
     if(used>=limit)tx.put(`credits:${id}`,String(credits-1));else tx.put(mine, String(used+1)); tx.put(all, String(total+1));
     return null;
   });
+}
+
+// Restore only user entitlement; provider cost and global attempt count remain reserved.
+export function restoreQuota(env, receipt) {
+  if (!receipt.mine || receipt.restored) return;
+  env.LIMITS.transaction(tx => {
+    const key = receipt.credit ? `credits:${receipt.id}` : receipt.mine;
+    tx.put(key,String(Math.max(0,(Number(tx.get(key))||0)+(receipt.credit?1:-1))));
+  });
+  receipt.restored=true;
 }
 
 export async function createInvoice(env, user, count) {
@@ -99,7 +110,7 @@ async function onPayment(env, msg) {
 
 const refundToken = charge => createHash('sha256').update(charge).digest('hex').slice(0,40);
 const refundButton = charge => ({text:'Вернуть звёзды',callback_data:'refund:'+refundToken(charge)});
-const HELP_ADMIN = '/stats — сводка\n/grant ID ДНИ — подарить подписку\n/refund ID_ПЛАТЕЖА — вернуть звёзды\n/payments — последние платежи и возвраты';
+const HELP_ADMIN = '/stats — сводка\n/grant ID ДНИ — подарить подписку\n/refund ID_ПЛАТЕЖА — вернуть звёзды\n/payments — последние платежи и возвраты\n/restorequota ID ЧИСЛО — восстановить запросы';
 
 async function adminCommand(env, msg, cmd, args) {
   const reply = text => tg(env, 'sendMessage', { chat_id: msg.chat.id, text });
@@ -109,6 +120,13 @@ async function adminCommand(env, msg, cmd, args) {
     if(!rows.length)return reply('Платежей пока нет.');
     for(const {charge,rec} of rows)await tg(env,'sendMessage',{chat_id:msg.chat.id,text:`Пользователь: ${rec.uid}\nСумма: ${rec.amount} ⭐\nДата: ${fmt(rec.at)}\n${rec.refunded?'Возвращён':'Оплачен'}\nID:\n${charge}`,reply_markup:{inline_keyboard:[...(charge.length<=256?[[{text:'Копировать ID',copy_text:{text:charge}}]]:[]),...(!rec.refunded?[[refundButton(charge)]]:[])]}});
     return;
+  }
+  if(cmd==='/restorequota'){
+    const [id,n]=args; const count=Number(n);
+    if(!/^\d+$/.test(id||'')||!Number.isInteger(count)||count<1||count>150)return reply('Формат: /restorequota ID 3');
+    const key=`${id}:${today().slice(0,7)}`;
+    const restored=env.LIMITS.transaction(tx=>{const used=Number(tx.get(key))||0;const r=Math.min(used,count);tx.put(key,String(used-r));return r;});
+    return reply(`Восстановлено запросов: ${restored}. Денежный резерв не изменён.`);
   }
   if(cmd==='/finance')return reply(JSON.stringify(await dashboard(env),null,2));
   if (cmd === '/stats') {
@@ -188,7 +206,7 @@ export async function handleUpdate(env, u, publicUrl) {
   const open = publicUrl && { reply_markup: { inline_keyboard: [[{ text: 'Открыть приложение', web_app: { url: publicUrl } }]] } };
   const link = path => (publicUrl ? `${publicUrl}${path}` : '(нет адреса сервера)');
 
-  if (c.admins.includes(String(msg.from.id)) && ['/stats', '/grant', '/refund', '/admin','/finance','/payments'].includes(cmd)) return adminCommand(env, msg, cmd, args);
+  if (c.admins.includes(String(msg.from.id)) && ['/stats', '/grant', '/refund', '/admin','/finance','/payments','/restorequota'].includes(cmd)) return adminCommand(env, msg, cmd, args);
   if (cmd === '/terms') return reply(`Условия использования: ${link('/terms')}\nПодписка стоит ${c.price} ⭐ за 30 дней и продлевается автоматически.`);
   if (cmd === '/privacy') return reply(`Политика конфиденциальности: ${link('/privacy')}`);
   if (cmd === '/paysupport' || cmd === '/support') {
