@@ -6,6 +6,9 @@ import { dashboard, month, parse } from './business.js';
 const json=(x,s=200)=>Response.json(x,{status:s});
 const keys=async(e,p)=>(await e.LIMITS.list({prefix:p})).keys.map(k=>k.name);
 export async function adminWeb(e,actor,b){
+ if(b.action==='security'){return json({disabled:!!await e.LIMITS.get('ai:disabled'),limits:parse(await e.LIMITS.get('security:limits'))||{},events:(await Promise.all((await keys(e,'security:')).filter(k=>k!=='security:limits').slice(-100).map(k=>e.LIMITS.get(k)))).map(parse)});}
+ if(b.action==='security-save'){if(typeof b.disabled!=='boolean'||!Number.isSafeInteger(b.cap)||b.cap<1||b.cap>1000000000)return json({error:'invalid_limits'},400);if(b.disabled)await e.LIMITS.put('ai:disabled','1');else await e.LIMITS.delete('ai:disabled');await e.LIMITS.put('security:limits',JSON.stringify({cap:b.cap}));e.LIMITS.flush?.();return json({result:'Сохранено'});}
+ if(b.action==='block-user'){if(!validId(String(b.id))||String(b.id)===actor||typeof b.blocked!=='boolean')return json({error:'invalid_user'},400);if(b.blocked)await e.LIMITS.put('blocked:'+b.id,'1');else await e.LIMITS.delete('blocked:'+b.id);e.LIMITS.flush?.();return json({result:'Сохранено'});}
  const extra=await businessAdmin(e,actor,b);if(extra)return extra;
  const id=String(b.id||'');
  if(b.action==='overview')return json(await dashboard(e));

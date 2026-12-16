@@ -54,3 +54,5 @@ Open /admin via the bot command /admin or the owner button in the app. Telegram 
 
 ## Pilot V9
 Analytics (30 days), paid conversion, AI telemetry (90 days), persistent tariff overrides, bonus-code campaigns (/promo CODE), batched service broadcasts, AIAI CSV expense import. CSV is manual, not live API; use only project-specific exports. Broadcasts run in the open admin page, no automatic retry; ambiguous sends are not retried. Existing recurring invoice prices are unchanged. Railway single-instance storage assumptions remain. No live Telegram or AIAI test performed.
+
+V10.1: neutral public AI errors; internal reasons remain in server logs and existing generation telemetry. No changes to quota or AI payload.

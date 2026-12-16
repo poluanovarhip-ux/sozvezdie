@@ -7,7 +7,7 @@ const rows=async(e,p)=> (await Promise.all((await keys(e,p)).map(k=>e.LIMITS.get
 const integer=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
 export async function tariffs(e){return parse(await e.LIMITS.get('biz:tariffs'))||{};}
 export async function recordAI(e,entry){try{await e.LIMITS.put('ai-event:'+randomUUID(),JSON.stringify({...entry,at:Date.now()}),{expirationTtl:90*86400});}catch{console.warn('AI telemetry unavailable');}}
-export async function redeem(e,id,code){code=String(code||'').trim().toUpperCase();if(!/^[A-Z0-9_-]{3,32}$/.test(code))return false;return e.LIMITS.transaction(tx=>{const k='promo:'+code,p=parse(tx.get(k));if(!p||p.until<Date.now()||p.used>=p.max||tx.get('promo-used:'+code+':'+id))return false;p.used++;tx.put(k,JSON.stringify(p));tx.put('promo-used:'+code+':'+id,'1');const ck='credits:'+id;tx.put(ck,String((Number(tx.get(ck))||0)+p.credits));return true;});}
+export async function redeem(e,id,code){if(await e.LIMITS.get('blocked:'+id))return false;let attempts=0;await e.LIMITS.update('promo-attempt:'+id,v=>String(attempts=(Number(v)||0)+1),{expirationTtl:3600});if(attempts>10)return false;code=String(code||'').trim().toUpperCase();if(!/^[A-Z0-9_-]{3,32}$/.test(code))return false;return e.LIMITS.transaction(tx=>{const k='promo:'+code,p=parse(tx.get(k));if(!p||p.until<Date.now()||p.used>=p.max||tx.get('promo-used:'+code+':'+id))return false;p.used++;tx.put(k,JSON.stringify(p));tx.put('promo-used:'+code+':'+id,'1');const ck='credits:'+id;tx.put(ck,String((Number(tx.get(ck))||0)+p.credits));return true;});}
 export async function businessAdmin(e,actor,b){
  const a=b.action;
  if(a==='analytics'){
