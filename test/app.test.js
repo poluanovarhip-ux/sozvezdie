@@ -165,9 +165,14 @@ test('V5 failed provider and malformed JSON restore user quota but retain money'
 });
 test('V5 failed paid credit restored',async()=>{const env=mkEnv();const key='72:'+new Date().toISOString().slice(0,7);await env.LIMITS.put(key,'2');await env.LIMITS.put('credits:72','1');globalThis.fetch=async()=>{throw new Error('network')};const r=await post(env,'/api/mentor',{initData:sign(72),turns:[{role:'user',content:'hi'}]});assert.equal(r.status,502);assert.equal(await env.LIMITS.get('credits:72'),'1');});
 
-test('V6 five sequential turns with provider accepting only system + user',async()=>{
+test('V7 five sequential turns with V3-compatible alternating roles',async()=>{
  const env=mkEnv({FREE_LIMIT:'5'}),turns=[{role:'assistant',content:'{"message":"Привет"}'}];
  let count=0;
- globalThis.fetch=async(url,o)=>{const m=JSON.parse(o.body).messages;assert.deepEqual(m.map(x=>x.role),['system','user']);const d=JSON.parse(m[1].content).dialogue;assert.equal(d.at(-1).role,'user');if(count>0)assert.ok(d.some(x=>x.role==='assistant'&&x.content.includes('Уточни')));count++;const content=count<4?'Уточни, пожалуйста, цель и время.':JSON.stringify({message:'План готов',plan:{goal:'Развить проект',stages:[{title:'Проверить спрос'}],tasks:[{title:'Опросить клиента',min:'15 мин'}]}});return Response.json({choices:[{message:{content}}]});};
+ globalThis.fetch=async(url,o)=>{const m=JSON.parse(o.body).messages;assert.equal(m[0].role,'user');assert.equal(m.at(-1).role,'user');assert.ok(m.every((x,i)=>i===0||x.role!==m[i-1].role));if(count>0)assert.ok(m.some(x=>x.role==='assistant'&&x.content.includes('Уточни')));count++;const content=count<4?'Уточни, пожалуйста, цель и время.':JSON.stringify({message:'План готов',plan:{goal:'Развить проект',stages:[{title:'Проверить спрос'}],tasks:[{title:'Опросить клиента',min:'15 мин'}]}});return Response.json({choices:[{message:{content}}]});};
  for(let i=0;i<5;i++){turns.push({role:'user',content:'Ответ '+i});const r=await post(env,'/api/mentor',{initData:sign(99),turns});assert.equal(r.status,200);const a=await r.json();assert.equal(a.quota.left,4-i);const result=JSON.parse(a.text);if(i>=3)assert.ok(result.plan);turns.push({role:'assistant',content:a.text});}
+});
+test('V7 empty provider response restores quota; content parts accepted',async()=>{
+ const env=mkEnv({FREE_LIMIT:'5'});const ask=()=>post(env,'/api/mentor',{initData:sign(1234),turns:[{role:'assistant',content:'Привет'},{role:'user',content:'Хочу план'}]});
+ globalThis.fetch=async()=>Response.json({choices:[{finish_reason:'length',message:{content:''}}]});let r=await ask();assert.equal(r.status,502);let a=await r.json();assert.equal(a.error,'empty_response');assert.equal(a.quota.left,5);
+ globalThis.fetch=async()=>Response.json({choices:[{finish_reason:'stop',message:{content:[{type:'text',text:'Расскажи, сколько времени есть.'}]}}]});r=await ask();assert.equal(r.status,200);assert.equal((await r.json()).quota.left,4);
 });
