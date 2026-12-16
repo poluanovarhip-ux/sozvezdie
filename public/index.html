@@ -189,7 +189,14 @@ const canvas=h=>`<canvas id="core" data-h="${h}" style="height:${h}px" tabindex=
 const ic=d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const NAV={fin:'<rect x="3" y="6" width="18" height="14" rx="4"/><path d="M16 13h2M3 10h13"/>',today:'<rect x="4" y="5" width="16" height="15" rx="4"/><path d="M8 3v4M16 3v4M4 10h16"/>',grow:'<path d="M4 19h16M5 15l4-5 4 3 6-8"/>',ai:'<path d="M12 3l2 6 6 2-6 2-2 8-2-8-6-2 6-2z"/>',core:'<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-25 12 12)"/>',me:'<circle cx="12" cy="8" r="4"/><path d="M5 21c0-4 3-6 7-6s7 2 7 6"/>'};
 const flame=ic('<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 3-6 1 1 1.500 2 1.500 3 2-2 2-5 1.500-8z"/>').replace('<svg','<svg width="17" height="17"');
+let editingTask=null,editingOp=null,historyLimit=15,historyType='all';
+const timerKey=storageKey+'_focus';
+function storeTimer(){
+ if(timer&&(!st.tasks.some(t=>t.id===timer.id)||log(key()).some(t=>t.id===timer.id)))timer=null;
+ try{if(timer)localStorage.setItem(timerKey,JSON.stringify(timer));else localStorage.removeItem(timerKey)}catch{}
+}
 let tab='today',range=7,timer=null,flash='';
+try{timer=JSON.parse(localStorage.getItem(timerKey));if(!Number.isFinite(timer?.end))timer=null}catch{}
 /* ИИ-наставник: интервью → план задач */
 let sample=null,aiState='wait',busy=false,aiErr='',skip=[];
 const tg=window.Telegram?.WebApp;
@@ -271,13 +278,13 @@ function take(replace){
 /* цели: этапы, маленькие подцели, связи и свежий план на каждый день */
 let dayBusy=false,dayErr='';
 const goals=()=>st.goals||(st.goals=[]);
-const active=()=>goals().filter(g=>!g.finished);
+const active=()=>goals().filter(g=>!g.finished&&!g.manual);
 const dayGood=d=>!!st.planned[d]&&log(d).filter(x=>x.ai).length>=Math.ceil(st.planned[d]/2);
 const stageDone=g=>Object.keys(st.planned).filter(d=>d>=g.from&&dayGood(d)).length;
 const aiTask=(t,i)=>({id:Date.now()+i,title:t.title,s:t.s,min:t.min,xp:xpFor(t.min),why:t.why,g:t.g||[],ai:1});
 function advance(g){
  const x=g.stages[g.stage],steps=x.steps||[];
- if(g.finished||!(stageDone(g)>=x.days||(steps.length&&steps.every(p=>p.done))))return;
+ if(g.finished||!((!g.manual&&stageDone(g)>=x.days)||(steps.length&&steps.every(p=>p.done))))return;
  if(g.stage<g.stages.length-1){g.stage++;g.from=key()}else g.finished=1}
 function tickStep(id,i){
  const g=goals().find(x=>x.id==id);if(!g)return;
@@ -291,6 +298,7 @@ async function newDay(force){
  if(!force)A.forEach(advance);
  render();
  const list_=active();
+ if(!list_.length){dayBusy=false;save();render();return}
  const past=[1,2,3,4,5].map(o=>{const d=key(-o),l=log(d);return st.planned[d]||l.length?`${d}: выполнено ${l.length} из ${st.planned[d]||'?'} (${l.map(x=>x.title).filter(Boolean).join(', ')||'ничего'})`:''}).filter(Boolean).join('\n');
  const q=JSON.stringify({about:st.about,goals:list_.map(g=>({goal:g.goal,stage:g.stages[g.stage],link:g.link})),past,feel:st.feel,spheres:S.map(([k,n])=>[k,n])});
  try{
@@ -310,16 +318,20 @@ function cheerCard(){
  const nudge=!left.length?'Всё на сегодня сделано. Ты молодец, созвездие это запомнило.':dn?`Уже ${dn} из ${n}, хороший ход. Следующее: «${easy.title}».`:`Начни с самого короткого: «${easy.title}», всего ${easy.min} мин. Дальше пойдёт легче.`;
  return`<section class="card cheer"><span class="cap">Наставник</span><span>${esc(nudge)}</span>${st.planDate==key()&&st.cheer&&left.length?`<span class="mute">${esc(st.cheer)}</span>`:''}</section>`}
 function goalCard(){
- const add='<button class="pri" data-newgoal>'+(goals().length?'Добавить ещё цель':'Расскажи, чего хочешь достичь')+'</button>';
+ const add=`<details class="card"><summary>Создать цель вручную</summary>
+ <form id="manualGoal"><input name="goal" maxlength="80" placeholder="Например, пробежать 5 км" required>
+ <textarea name="steps" maxlength="900" rows="4" placeholder="Шаги, каждый с новой строки" required></textarea>
+ <select name="sphere" aria-label="Сфера цели">${S.map(([k,n])=>`<option value="${k}">${esc(n)}</option>`).join('')}</select>
+ <button class="pri">Создать цель</button></form></details>`+'<button class="pri" data-newgoal>'+(goals().length?'Добавить ещё цель':'Расскажи, чего хочешь достичь')+'</button>';
  if(!goals().length)return add;
  return goals().map(g=>{const x=g.stages[g.stage],n=Math.min(stageDone(g),x.days),steps=x.steps||[];
-  const frac=g.finished?1:Math.max(n/x.days,steps.length?steps.filter(p=>p.done).length/steps.length:0);
-  return`<section class="card"><span class="cap">${g.finished?'Цель достигнута':'Цель'}</span><h2>${esc(g.goal)}</h2><div class="row mute"><span>Этап ${g.stage+1} из ${g.stages.length}: ${esc(x.title)}</span><span class="num">${n}/${x.days} дн.</span></div><div class="bar"><i style="width:${frac*100}%"></i></div>
+  const frac=g.finished?1:Math.max(g.manual?0:n/x.days,steps.length?steps.filter(p=>p.done).length/steps.length:0);
+  return`<section class="card"><span class="cap">${g.finished?'Цель достигнута':'Цель'}</span><h2>${esc(g.goal)}</h2><div class="row mute"><span>Этап ${g.stage+1} из ${g.stages.length}: ${esc(x.title)}</span><span class="num">${g.manual?steps.filter(p=>p.done).length+'/'+steps.length+' шагов':n+'/'+x.days+' дн.'}</span></div><div class="bar"><i style="width:${frac*100}%"></i></div>
   ${g.finished?'':steps.map((p,i)=>`<div class="task ${p.done?'done':''}" style="--c:var(--acc)"><button class="chk" data-step="${g.id}:${i}" aria-pressed="${p.done}" aria-label="Подцель: ${esc(p.t)}">${p.done?'✓':''}</button><div><b>${esc(p.t)}</b></div></div>`).join('')}
   ${g.link?`<span class="mute">↔ ${esc(g.link)}</span>`:''}</section>`}).join('')+
  (active().length?`<section class="card"><span class="mute" role="status">${dayBusy?'Собираю план на сегодня…':esc(dayErr||st.note||'План собирается под все цели сразу.')}</span><div class="chips">${['Слишком легко','Слишком тяжело'].map(f=>`<button data-feel="${f}" ${dayBusy||!sample?'disabled':''}>${f}</button>`).join('')}<button data-day ${dayBusy||!sample?'disabled':''}>Обновить план</button></div></section>`:'')+add}
 function roadCard(){
- return goals().map(g=>`<section class="card"><h2>${esc(g.goal)}</h2>${g.stages.map((x,i)=>{const past=g.finished||i<g.stage;return`<div class="task" style="--c:var(--acc)"><button class="chk" tabindex="-1" style="${past?'background:var(--acc);color:var(--ink)':i>g.stage?'border-color:var(--line)':''}">${past?'✓':i+1}</button><div><b>${esc(x.title)}</b><div class="mute">${esc(x.result)} · ${x.days} дн.</div>${(x.steps||[]).map(p=>`<div class="mute">${p.done?'✓':'•'} ${esc(p.t)}</div>`).join('')}</div></div>`}).join('')}<button data-delaim="${g.id}">Убрать цель</button></section>`).join('')}
+ return goals().map(g=>`<section class="card"><h2>${esc(g.goal)}</h2>${g.stages.map((x,i)=>{const past=g.finished||i<g.stage;return`<div class="task" style="--c:var(--acc)"><button class="chk" tabindex="-1" style="${past?'background:var(--acc);color:var(--ink)':i>g.stage?'border-color:var(--line)':''}">${past?'✓':i+1}</button><div><b>${esc(x.title)}</b><div class="mute">${g.manual?x.steps.length+' шагов':esc(x.result)+' · '+x.days+' дн.'}</div>${(x.steps||[]).map(p=>`<div class="mute">${p.done?'✓':'•'} ${esc(p.t)}</div>`).join('')}</div></div>`}).join('')}<button data-delaim="${g.id}">Убрать цель</button></section>`).join('')}
 
 /* один аккаунт на всех устройствах: копия данных лежит на сервере */
 const cloudOn=!!window.Telegram?.WebApp?.initData;
@@ -337,7 +349,7 @@ function adopt(x){
  if(reset){aiErr='';introMore=false;introGo=false;skip=[];}
  if(introReset)tab='intro';
  st=x;st.chat=st.chat||[];st.planned=st.planned||{};st.done=st.done||{};st.tasks=st.tasks||[];keep();
- syncSpheres();timer=null;skip=[];if(tab=='intro'&&st.introDone)tab='today';redraw()}
+ syncSpheres();storeTimer();skip=[];if(tab=='intro'&&st.introDone)tab='today';redraw()}
 function merge(server,local){
  const out=server;out.done=out.done||{};
  for(const d in local.done||{}){const have=out.done[d]||[];out.done[d]=[...have,...local.done[d].filter(x=>!have.some(y=>y.id==x.id))]}
@@ -396,8 +408,8 @@ const CATS=[['base','Обязательное'],...S],CN=Object.fromEntries(CATS
 let tips=[],tipBusy=false,finMsg='';
 const F=()=>st.fin=st.fin||{cur:'BYN',budget:0,ops:[],goals:[]};
 const money=c=>(c/100).toLocaleString('ru',{maximumFractionDigits:2})+' '+F().cur;
-const cents=v=>{const n=Math.round(parseFloat(String(v).replace(/\s/g,'').replace(',','.'))*100);return n>0&&n<1e11?n:0};
-const curMonth=()=>finMonth||key().slice(0,7);
+const cents=v=>{const n=Math.round(Number(String(v).replace(/\s/g,'').replace(',','.'))*100);return n>0&&n<1e11?n:0};
+const curMonth=()=>finMonth&&F().ops.some(o=>o.d.startsWith(finMonth+'-'))?finMonth:key().slice(0,7);
 const monthOps=()=>F().ops.filter(o=>o.d.slice(0,7)==curMonth()&&o.s!='skip');
 const monthName=m=>new Date(m+'-15').toLocaleDateString('ru',{month:'long',year:'numeric'});
 const sum=(l,t)=>l.filter(o=>o.type==t).reduce((a,o)=>a+o.a,0);
@@ -539,20 +551,24 @@ function takeImport(){
  if(list.length)finMonth=list.map(o=>o.d.slice(0,7)).sort().pop();
  impMsg='Записано операций: '+list.length;imp=null}
 function finView(){
- const f=F(),m=monthOps(),inc=sum(m,'in'),out=sum(m,'out');
+ const f=F(),edit=f.ops.find(o=>o.id===editingOp);
+ const history=f.ops.filter(o=>o.d.startsWith(curMonth()+'-')&&(historyType==='all'||o.type===historyType)).reverse().sort((a,b)=>b.d.localeCompare(a.d));
+ const m=monthOps(),inc=sum(m,'in'),out=sum(m,'out');
  const now=new Date(),left=new Date(now.getFullYear(),now.getMonth()+1,0).getDate()-now.getDate()+1,rest=f.budget-out;
  const by=CATS.map(([k,n])=>[k,n,sum(m.filter(o=>o.s==k),'out')]).filter(x=>x[2]);
  return`<div class="row"><h1>Финансы</h1><select id="cur" aria-label="Валюта">${['BYN','₽','$','€'].map(c=>`<option ${c==f.cur?'selected':''}>${c}</option>`).join('')}</select></div>
  <section class="card hero"><select id="month" aria-label="Месяц">${[...new Set([key().slice(0,7),...f.ops.map(o=>o.d.slice(0,7))])].sort().reverse().map(x=>`<option value="${x}" ${x==curMonth()?'selected':''}>${monthName(x)}</option>`).join('')}</select><h1 class="level num">${money(out)}</h1><span class="mute">потрачено</span><div class="row mute num"><span>Доход ${money(inc)}</span><span>Отложено всего ${money(saved())}</span></div>
- ${f.budget&&curMonth()==key().slice(0,7)?`<div class="bar"><i style="width:${Math.min(100,out/f.budget*100)}%;${rest<0?'background:var(--body)':''}"></i></div><span class="num">${rest>=0?`Можно тратить ${money(Math.floor(rest/left))} в календарный месяц, дней осталось: ${left}`:`Лимит превышен на ${money(-rest)}`}</span>`:''}
+ ${f.budget&&curMonth()==key().slice(0,7)?`<div class="bar"><i style="width:${Math.min(100,out/f.budget*100)}%;${rest<0?'background:var(--body)':''}"></i></div><span class="num">${rest>=0?`Можно тратить ${money(Math.floor(rest/left))} в день, дней осталось: ${left}`:`Лимит превышен на ${money(-rest)}`}</span>`:''}
  <label class="row" for="budget"><span class="mute">Лимит расходов на месяц</span><input id="budget" inputmode="decimal" size="8" value="${f.budget?f.budget/100:''}" placeholder="сумма"></label></section>
- <section class="card"><h2>Новая операция</h2><form id="op"><input id="amt" inputmode="decimal" placeholder="Сумма" required><select id="otype" aria-label="Тип"><option value="out">Расход</option><option value="in">Доход</option></select><select id="ocat" aria-label="Сфера расхода">${CATS.map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select><input id="onote" placeholder="На что (необязательно)" maxlength="60"><button class="pri">Записать</button></form><span class="mute" role="status">${finMsg}</span></section>
+ <section class="card"><h2>${edit?'Изменить операцию':'Новая операция'}</h2><form id="op"><input id="odate" type="date" aria-label="Дата операции" required value="${esc(edit?.d||key())}"><input id="amt" value="${edit?edit.a/100:''}"  inputmode="decimal" placeholder="Сумма" required><select id="otype" aria-label="Тип"><option value="out">Расход</option><option value="in" ${edit?.type==='in'?'selected':''}>Доход</option></select><select id="ocat" aria-label="Сфера расхода">${[...CATS,['skip','Не учитывать']].map(([k,n])=>`<option ${edit?.s===k?'selected':''} value="${k}">${n}</option>`).join('')}</select><input id="onote" value="${esc(edit?.note||'')}" placeholder="На что (необязательно)" maxlength="60"><button class="pri"> ${edit?'Сохранить':'Записать'}</button>${edit?'<button type="button" data-cancel-edit>Отмена</button>':''}</form><span class="mute" role="status">${finMsg}</span></section>
  ${impCard()}
  <section class="card"><h2>Куда уходят деньги</h2>${by.length?by.map(([k,n,v])=>`<div style="--c:var(--${k=='base'?'mute':k})"><div class="row"><b>${n}</b><span class="mute num">${money(v)} · ${Math.round(v/out*100)}%</span></div><div class="bar"><i style="width:${v/out*100}%"></i></div></div>`).join(''):'<span class="mute">Запиши расход или загрузи выписку, и здесь появится разбивка по сферам.</span>'}</section>
  <section class="card"><h2>Копилки</h2>${f.goals.map(g=>{const rem=Math.max(0,g.target-g.saved),days=g.until?Math.ceil((new Date(g.until)-new Date(key()))/864e5):0;return`<div style="--c:var(--love);display:flex;flex-direction:column;gap:8px"><div class="row"><b>${esc(g.name)}</b><button class="del" data-delgoal="${g.id}" aria-label="Удалить копилку">✕</button></div><div class="bar"><i style="width:${Math.min(100,g.saved/g.target*100)}%"></i></div><span class="mute num">${money(g.saved)} из ${money(g.target)}${!rem?' · Накоплено':days>0?` · по ${money(Math.ceil(rem/days))} в день до ${new Date(g.until).toLocaleDateString('ru')}`:''}</span><form class="dep" data-g="${g.id}"><input inputmode="decimal" placeholder="Сумма" aria-label="Сумма" required style="flex:1"><button value="1" class="pri">Отложить</button><button value="-1">Снять</button></form></div>`}).join('')}
  <form id="newgoal"><input id="gname" placeholder="На что копишь" required maxlength="40"><input id="gsum" inputmode="decimal" placeholder="Сколько нужно" required style="flex:1"><input id="guntil" type="date" min="${key(1)}" aria-label="К какой дате" style="flex:1"><button>Создать копилку</button></form><span class="mute">Отложенное за день добавляет звезду в сферу «Финансы».</span></section>
  <section class="card"><h2>Как сэкономить</h2>${tips.map(t=>`<div class="say">${esc(t)}</div>`).join('')}<button class="pri" data-tips ${tipBusy||!sample||!m.length?'disabled':''}>${tipBusy?'Думаю…':'Разобрать мои траты'}</button><span class="mute">${m.length?'ИИ видит суммы, сферы, заметки и копилки. Это не финансовая консультация, он может ошибаться.':'Сначала запиши несколько операций.'}</span></section>
- <section class="card"><h2>Последние операции</h2>${f.ops.slice(-15).reverse().map(o=>`<div class="task"><div><b class="num">${o.type=='in'?'+':'−'}${money(o.a)}</b><div class="mute">${o.type=='in'?'Доход':CN[o.s]||'Не учитывается'}${o.note?' · '+esc(o.note):''} · ${o.d.split('-').reverse().join('.')}</div></div><button class="del" data-delop="${o.id}" aria-label="Удалить операцию">✕</button></div>`).join('')||'<span class="mute">Пока пусто.</span>'}</section>`}
+ <section class="card"><h2>Операции · ${monthName(curMonth())}</h2>
+ <div class="chips">${[['all','Все'],['out','Расходы'],['in','Доходы']].map(([k,label])=>`<button data-history="${k}" aria-pressed="${historyType===k}" class="${historyType===k?'pri':''}">${label}</button>`).join('')}</div>
+ ${history.slice(0,historyLimit).map(o=>`<div class="task"><div><b class="num">${o.type=='in'?'+':'−'}${money(o.a)}</b><div class="mute">${o.type=='in'?'Доход':CN[o.s]||'Не учитывается'}${o.note?' · '+esc(o.note):''} · ${o.d.split('-').reverse().join('.')}</div></div><button class="del" data-edit-op="${o.id}" aria-label="Изменить операцию">✎</button><button class="del" data-delop="${o.id}" aria-label="Удалить операцию">✕</button></div>`).join('')||'<span class="mute">Пока пусто.</span>'}${history.length>historyLimit?`<button data-next-ops>Показать ещё · ${history.length-historyLimit}</button>`:''}</section>`}
 async function getTips(){
  if(!sample||tipBusy)return;if(!confirm('Передать агрегированные финансовые данные внешнему ИИ AIAI?'))return;tipBusy=true;finMsg='';render();
  const m=monthOps(),f=F();
@@ -562,7 +578,12 @@ async function getTips(){
  tipBusy=false;render()}
 function finSubmit(e){
  const f=F(),el=e.target,$=i=>document.getElementById(i);finMsg='';
- if(el.id=='op'){const a=cents($('amt').value);if(!a)finMsg='Введи сумму числом, например 12,50.';else{finMonth='';f.ops.push({id:Date.now(),d:key(),a,type:$('otype').value,s:$('ocat').value,note:$('onote').value.trim()});finMsg='Записано'}}
+ if(el.id=='op'){const a=cents($('amt').value);if(!a)finMsg='Введи сумму числом, например 12,50.';else{
+  const d=$('odate').value,fields={d,a,type:$('otype').value,s:$('ocat').value,note:$('onote').value.trim()};
+  const edit=f.ops.find(o=>o.id===editingOp);
+  if(edit)Object.assign(edit,fields);else f.ops.push({id:Date.now(),...fields});
+  finMonth=d.slice(0,7);historyType='all';editingOp=null;tips=[];finMsg='Записано'
+ }}
  else if(el.id=='newgoal'){const t=cents($('gsum').value),n=$('gname').value.trim();if(!t||!n)finMsg='Укажи название и сумму копилки.';else f.goals.push({id:Date.now(),name:n,target:t,saved:0,until:$('guntil').value})}
  else{const g=f.goals.find(x=>x.id==el.dataset.g),a=cents(el.querySelector('input').value),dir=+(e.submitter?.value||1);if(g&&a){g.saved=Math.max(0,g.saved+dir*a);
    if(dir>0&&!log(key()).some(x=>x.id=='save'))st.done[key()]=[...log(key()),{id:'save',s:'money',xp:10,title:'Отложил в копилку'}]}}
@@ -618,7 +639,7 @@ function introView(){
   return`<div class="intro"><span class="cap">Твой подбор</span><h1>Вот что тебе подойдёт</h1>
   ${p.about?`<section class="card"><span class="cap">Кто ты</span><span>${esc(p.about)}</span></section>`:''}
   <section class="card"><span class="cap">Сферы, которые качаем</span><div class="chips">${Object.entries(count).map(([k,n])=>`<span class="tag" style="--c:${sColor(k)}">${esc(sName(k))} · ${n}</span>`).join('')}</div></section>
-  <section class="card focus"><span class="cap">Цель</span><h2>${esc(p.goal)}</h2>${(p.stages||[]).map((x,i)=>`<div class="task"><div><b>${i+1}. ${esc(x.title)}</b><div class="mute">${esc(x.result)} · ${x.days} дн.</div></div></div>`).join('')}</section>
+  <section class="card focus"><span class="cap">Цель</span><h2>${esc(p.goal)}</h2>${(p.stages||[]).map((x,i)=>`<div class="task"><div><b>${i+1}. ${esc(x.title)}</b><div class="mute">${g.manual?x.steps.length+' шагов':esc(x.result)+' · '+x.days+' дн.'}</div></div></div>`).join('')}</section>
   <section class="card"><span class="cap">Задачи на первый день</span>${p.tasks.map((t,i)=>`<label class="task" style="--c:${sColor(t.s)}"><input type="checkbox" data-pick="${i}" ${skip.includes(i)?'':'checked'}><div><b>${esc(t.title)}</b><div class="mute">${esc(sName(t.s))} · ${t.min} мин</div><div class="mute">${esc(t.why||'')}</div></div></label>`).join('')}</section>
   <button class="pri" data-take="0">Начать путь</button><button data-more>Поправить в разговоре</button></div>`}
  const msgs=[{role:'assistant',content:JSON.stringify(first())},...st.chat],last=msgs[msgs.length-1],off=aiState!='ok';
@@ -657,14 +678,16 @@ today(){
  const day=Math.round((new Date(key())-new Date(st.start))/864e5)+1,xp=total()%225;
  const mon=-((new Date().getDay()+6)%7);
  const week=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map((w,i)=>{const o=mon+i;return`<div class="${o?'':'on'}">${w}<b>${+key(o).slice(8)}</b><span class="bar"><i style="width:${n?Math.min(100,log(key(o)).length/n*100):0}%"></i></span></div>`}).join('');
- const f=st.tasks.find(t=>!ids.includes(t.id));
- const focus=f?`<section class="card focus"><span class="cap">Фокус дня · ${SN[f.s]}</span><h2>${esc(f.title)}</h2><div class="row"><span class="num">${timer&&timer.id==f.id?`<b id="clock">${clock()}</b>`:f.min+' мин'} · +${f.xp} XP</span>${timer&&timer.id==f.id?`<button class="pri" data-t="${f.id}">Готово</button>`:`<button class="pri" data-start="${f.id}">Начать</button>`}</div></section>`
+ const edit=st.tasks.find(t=>t.id===editingTask);
+ const f=(timer&&st.tasks.find(t=>t.id===timer.id))||st.tasks.find(t=>!ids.includes(t.id));
+ const focus=f?`<section class="card focus"><span class="cap">Фокус дня · ${SN[f.s]}</span><h2>${esc(f.title)}</h2><div class="row"><span class="num">${timer&&timer.id==f.id?`<b id="clock">${clock()}</b>`:f.min+' мин'} · +${f.xp} XP</span>${timer&&timer.id==f.id?`<button class="pri" data-t="${f.id}">Готово</button>`:`<button class="pri" data-start="${f.id}">Начать</button>`}</div>
+ ${timer?`<div class="row"><button data-pause>${timer.left!=null?'Продолжить':'Пауза'}</button><button data-stop>Сбросить таймер</button></div>`:''}</section>`
   :`<section class="card"><h2>${n?'Всё на сегодня сделано':'Пока нет задач'}</h2><span class="mute">${n?'Завтра отметки обнулятся.':'Расскажи наставнику о цели или добавь свою задачу ниже.'}</span></section>`;
  return`<header class="row"><div><div class="mute">${new Date().toLocaleDateString('ru',{weekday:'long',day:'numeric',month:'long'})}</div><h1>${hi}${st.name?', '+esc(st.name):''}</h1></div><button data-tab="grow" aria-label="Серия дней" class="num streak">${flame} ${streak()}</button></header>
  <section class="card hero"><span class="cap">День ${day} из 90${st.demo?' · демо-данные':''}</span><div class="row"><h1 class="level">Уровень ${lvl()}</h1><div class="ring num" style="--p:${pct}" aria-label="За день ${pct}%"><b>${pct}%</b></div></div>${canvas(230)}<div class="bar"><i style="width:${xp/2.25}%"></i></div><div class="row mute num"><span>${xp} / 225 XP</span><span>Сегодня ${dn} из ${n}</span></div></section>
  <div class="week num">${week}</div>${cheerCard()}${focus}${goalCard()}
- <section class="card"><h2>Задачи на сегодня</h2>${st.tasks.map(t=>{const x=ids.includes(t.id);return`<div class="task ${x?'done':''}" style="--c:var(--${t.s})"><button class="chk" data-t="${t.id}" aria-label="Отметить: ${esc(t.title)}" aria-pressed="${x}">${x?'✓':''}</button><div><b>${esc(t.title)}</b><div class="mute">${SN[t.s]||'Дисциплина'} · ${t.min} мин · +${t.xp} XP${t.g?.length>1?` · двигает ${t.g.length} цели`:''}</div></div><button class="del" data-del="${t.id}" aria-label="Удалить задачу">✕</button></div>`}).join('')}
- <form id="add"><input id="title" placeholder="Новая задача" required maxlength="80"><select id="sph" aria-label="Сфера">${S.map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select><select id="min" aria-label="Длительность">${[5,15,30,60].map(m=>`<option value="${m}">${m} мин</option>`).join('')}</select><button class="pri">Добавить</button></form></section>`},
+ <section class="card"><h2>Задачи на сегодня</h2>${st.tasks.map(t=>{const x=ids.includes(t.id);return`<div class="task ${x?'done':''}" style="--c:var(--${t.s})"><button class="chk" data-t="${t.id}" aria-label="Отметить: ${esc(t.title)}" aria-pressed="${x}">${x?'✓':''}</button><div><b>${esc(t.title)}</b><div class="mute">${SN[t.s]||'Дисциплина'} · ${t.min} мин · +${t.xp} XP${t.g?.length>1?` · двигает ${t.g.length} цели`:''}</div></div><button class="del" data-edit-task="${t.id}" aria-label="Изменить задачу">✎</button><button class="del" data-del="${t.id}" aria-label="Удалить задачу">✕</button></div>`}).join('')}
+ <form id="add"><input id="title" value="${esc(edit?.title||'')}" placeholder="Новая задача" required maxlength="80"><select id="sph" aria-label="Сфера">${S.map(([k,v])=>`<option ${k===edit?.s?'selected':''} value="${k}">${v}</option>`).join('')}</select><select id="min" aria-label="Длительность">${[...new Set([5,10,15,25,30,45,60,edit?.min].filter(Boolean))].sort((a,b)=>a-b).map(m=>`<option ${m===edit?.min?'selected':''} value="${m}" >${m} мин</option>`).join('')}</select><button class="pri">${edit?'Сохранить':'Добавить'}</button>${edit?'<button type="button" data-cancel-edit>Отмена</button>':''}</form></section>`},
 grow(){
  const v=S.map(([k])=>count(k,range)),p=S.map(([k])=>count(k,range,range)),mx=Math.max(1,...v,...p);
  const pt=(i,f)=>{const a=i*Math.PI*2/S.length-Math.PI/2;return[180+Math.cos(a)*f*95,145+Math.sin(a)*f*95]};
@@ -690,24 +713,45 @@ me(){
  ${subCard()}${sub?.admin?`<button data-admin>Панель администратора</button><pre id="admin-report" style="white-space:pre-wrap"></pre>`:''}${sub?.packages?`<section class="card"><h2>Дополнительные запросы</h2>${sub.packages.map(p=>`<button data-pack="${p.count}" ${subBusy?'disabled':''}>${p.count} запросов · ${p.price} ⭐</button>`).join('')}</section>`:''}
  ${remind()}
  <details class="card" ${flash?'open':''}><summary class="mute">Дополнительные настройки</summary><div class="extra"><button data-intro>Пройти знакомство заново</button><button data-reset="1">${flash=='1'?'Заменить мои данные на демо? Нажми ещё раз':'Демо-данные'}</button><button data-reset="0" style="color:var(--body)">${flash=='0'?'Точно стереть всё? Нажми ещё раз':'Стереть все данные'}</button>${tg?.initData?`<button data-export>Прислать мои данные в чат</button><button data-erase style="color:var(--body)">${delSure?'Точно удалить аккаунт и все данные? Нажми ещё раз':'Удалить аккаунт и данные'}</button><span class="mute" role="status">${esc(delMsg)}</span><span class="mute"><button class="lnk" data-link="/terms">Условия</button> · <button class="lnk" data-link="/privacy">Конфиденциальность</button></span>`:''}<span class="mute">${cloudOn?syncMsg||'Данные синхронизируются между твоими устройствами через сервер приложения.':'Данные хранятся только на этом устройстве.'}</span></div></details>`}};
-const clock=()=>{const s=Math.max(0,Math.round((timer.end-Date.now())/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
-setInterval(()=>{const c=document.getElementById('clock');if(c&&timer)c.textContent=clock()},500);
+const clock=()=>{const s=Math.max(0,Math.ceil((timer.left??(timer.end-Date.now()))/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+setInterval(()=>{const c=document.getElementById('clock');if(c&&timer){
+ c.textContent=clock()==='0:00'?'Время вышло':clock();
+ if(!timer.notified&&timer.left==null&&Date.now()>=timer.end){
+  timer.notified=true;storeTimer();tg?.HapticFeedback?.notificationOccurred?.('success')
+ }
+}},500);
 let chatDraft='',draftChat=null;
 function sizeComposer(t){if(!t)return;t.style.height='auto';t.style.height=Math.min(180,Math.max(76,t.scrollHeight+2))+'px'}
 function render(){
+ storeTimer();
  const old=document.getElementById('msg'),focused=old&&document.activeElement===old;
  const selection=focused?[old.selectionStart,old.selectionEnd]:null;
  if(draftChat!==st.chat){chatDraft='';draftChat=st.chat}else if(old)chatDraft=old.value;
 
- const template=document.createElement('template');template.innerHTML=V[tab]();for(const n of template.content.querySelectorAll('script,iframe,object,embed,link,meta,base,foreignObject,animate,set,animateTransform'))n.remove();for(const f of template.content.querySelectorAll('form'))if(!['chatf','op','newgoal','sphere','add'].includes(f.id)&&!f.classList.contains('dep'))f.remove();for(const n of template.content.querySelectorAll('*'))for(const a of [...n.attributes])if(/^on/i.test(a.name)||['srcdoc','href','src','xlink:href','formaction','action','srcset','ping','poster','background'].includes(a.name.toLowerCase()))n.removeAttribute(a.name);document.getElementById('app').replaceChildren(template.content);
+ const template=document.createElement('template');template.innerHTML=V[tab]();for(const n of template.content.querySelectorAll('script,iframe,object,embed,link,meta,base,foreignObject,animate,set,animateTransform'))n.remove();for(const f of template.content.querySelectorAll('form'))if(!['chatf','op','newgoal','sphere','add','manualGoal'].includes(f.id)&&!f.classList.contains('dep'))f.remove();for(const n of template.content.querySelectorAll('*'))for(const a of [...n.attributes])if(/^on/i.test(a.name)||['srcdoc','href','src','xlink:href','formaction','action','srcset','ping','poster','background'].includes(a.name.toLowerCase()))n.removeAttribute(a.name);document.getElementById('app').replaceChildren(template.content);
  document.getElementById('nav').innerHTML=[['today','Сегодня'],['grow','Развитие'],['fin','Финансы'],['ai','Наставник'],['core','Созвездие'],['me','Профиль']].map(([k,n])=>`<button data-tab="${k}" ${k==tab?'aria-current="page"':''}>${ic(NAV[k])}<span>${n}</span></button>`).join('');
  document.getElementById('nav').style.display=tab=='intro'?'none':'';
  const field=document.getElementById('msg');if(field){field.value=chatDraft;sizeComposer(field);if(focused&&!field.disabled){field.focus({preventScroll:true});field.setSelectionRange(...selection)}}
  bindCanvas()}
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
- if(d.tab){tab=d.tab;flash='';preview=0;scrollTo(0,0)}
+ if(d.tab){editingTask=editingOp=null;tab=d.tab;flash='';preview=0;scrollTo(0,0)}
  else if(d.t){const t=st.tasks.find(x=>x.id==d.t),k=key(),l=log(k);st.done[k]=l.some(x=>x.id==t.id)?l.filter(x=>x.id!=t.id):[...l,{id:t.id,s:t.s,xp:t.xp,title:t.title,ai:t.ai}];if(timer&&timer.id==t.id)timer=null}
- else if(d.del)st.tasks=st.tasks.filter(x=>x.id!=d.del);
+ else if('pause' in d&&timer){
+  if(timer.left==null)timer.left=Math.max(0,timer.end-Date.now());
+  else{timer.end=Date.now()+timer.left;delete timer.left}
+ }
+ else if('stop' in d)timer=null;
+ else if(d.editTask||d.editOp){
+  const task=!!d.editTask;
+  if(task)editingTask=st.tasks.find(t=>t.id==d.editTask)?.id;
+  else editingOp=F().ops.find(o=>o.id==d.editOp)?.id;
+  render();document.getElementById(task?'title':'amt').focus();return
+ }
+ else if('cancelEdit' in d){editingTask=editingOp=null;render();return}
+ else if(d.del){
+  if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Удалить?';return}
+  st.tasks=st.tasks.filter(x=>x.id!=d.del)
+ }
  else if(d.start){const t=st.tasks.find(x=>x.id==d.start);timer={id:t.id,end:Date.now()+t.min*6e4}}
  else if(d.range)range=+d.range;
  else if(d.z){zoom=+d.z?Math.max(.6,Math.min(1.8,zoom+d.z*.2)):1;if(!+d.z){rot=.6;tilt=.45}draw();return}
@@ -736,7 +780,12 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if('tips' in d){getTips();return}
  else if('sort' in d){sortAI();return}
  else if(d.imp){if(d.imp=='1')takeImport();else{imp=null;impMsg=''}}
- else if(d.delop)F().ops=F().ops.filter(o=>o.id!=d.delop);
+ else if(d.history){historyType=d.history;historyLimit=15;render();return}
+ else if('nextOps' in d){historyLimit+=15;render();return}
+ else if(d.delop){
+  if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Удалить?';return}
+  F().ops=F().ops.filter(o=>o.id!=d.delop);tips=[]
+ }
  else if(d.delgoal){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Удалить?';return}F().goals=F().goals.filter(g=>g.id!=d.delgoal)}
  else if('skipintro' in d){st.introDone=1;st.chat=[];st.plan=null;tab='today';preview=0}
  else if('introgo' in d){introGo=true;st.chat=[];st.plan=null;st.about='';preview=0;scrollTo(0,0)}
@@ -756,13 +805,26 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){redraw();
 document.addEventListener('change',e=>{const i=e.target.id;if(i=='am'||i=='pm'){st.rem[i]=snap(e.target.value);e.target.value=st.rem[i];save()}});
 document.addEventListener('change',e=>{const id=e.target.id,T=e.target;
  if(id=='bank'){if(T.files[0])readBank(T.files[0]);return}
- if(id=='month'){finMonth=T.value;tips=[];render()}
+ if(id=='month'){finMonth=T.value;historyLimit=15;editingOp=null;tips=[];render()}
  if(imp){if(T.dataset.col){imp.cols[T.dataset.col]=+T.value;impMsg=entries().length?'':'Нет операций. Проверьте выбор колонок.';render()}if(T.dataset.cat!=null){imp.cats[T.dataset.cat]=T.value}if(id=='flip'){imp.flip=T.checked;render()}}
 if(id=='cur'){F().cur=e.target.value;save();render()}if(id=='budget'){F().budget=cents(e.target.value);save();render()}
  const i=e.target.dataset.pick;if(i!=null)skip=e.target.checked?skip.filter(x=>x!=+i):[...skip,+i]});
 document.addEventListener('input',e=>{const t=e.target;if(t.id==='msg'){chatDraft=t.value;sizeComposer(t)}if(t.id=='name'){st.name=t.value;save()}if(t.id=='pv'){preview=+t.value;document.getElementById('pvl').textContent=preview?'стадия '+preview+' из 7':'как сейчас';draw()}});
-document.addEventListener('submit',e=>{e.preventDefault();if(e.target.matches('#op,#newgoal,.dep')){finSubmit(e);return}if(e.target.id=='sphere'){addSphere(document.getElementById('sname').value);save();render();return}if(e.target.id=='chatf'){say(document.getElementById('msg').value);return}const v=document.getElementById('title').value.trim();if(!v)return;const m=+document.getElementById('min').value;
- st.tasks.push({id:Date.now(),title:v,s:document.getElementById('sph').value,min:m,xp:m<10?10:m<30?15:m<60?25:35});save();render()});
+document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='manualGoal'){
+ const data=new FormData(e.target),goal=data.get('goal').trim();
+ const steps=data.get('steps').split(/\n/).map(t=>t.trim()).filter(Boolean).map(t=>({t,done:false}));
+ if(!goal||!steps.length)return;
+ goals().push({id:Date.now(),manual:true,goal,s:data.get('sphere'),from:key(),stage:0,stages:[{title:'Мои шаги',result:goal,days:1,steps}]});
+ save();render();document.querySelector('[data-step]')?.scrollIntoView({block:'center'});return
+}
+if(e.target.matches('#op,#newgoal,.dep')){finSubmit(e);return}if(e.target.id=='sphere'){addSphere(document.getElementById('sname').value);save();render();return}if(e.target.id=='chatf'){say(document.getElementById('msg').value);return}const v=document.getElementById('title').value.trim();if(!v)return;const m=+document.getElementById('min').value;
+ const fields={title:v,s:document.getElementById('sph').value,min:m,xp:xpFor(m)};
+ const edit=st.tasks.find(t=>t.id===editingTask);
+ if(edit){
+  if(timer?.id===edit.id&&edit.min!==m)timer=null;
+  Object.assign(edit,fields)
+ }else st.tasks.push({id:Date.now(),...fields});
+ editingTask=null;save();render()});
 addEventListener('resize',draw);
 function keyboardLayout(){const v=window.visualViewport;const editing=document.activeElement?.matches('textarea,input:not([type=checkbox]):not([type=range]):not([type=button])');document.documentElement.classList.toggle('keyboard-open',!!(editing&&v&&innerHeight-v.height>120));}
 window.visualViewport?.addEventListener('resize',keyboardLayout);document.addEventListener('focusin',keyboardLayout);document.addEventListener('focusout',()=>setTimeout(keyboardLayout,100));
