@@ -5,12 +5,15 @@ export function buildMessages(mode, turns, context, quota){
  const force=mode==='mentor'&&!quota.pro&&(quota.left<=2||turns.filter(t=>t.role==='user').length>=4);
  const instruction=common+'\n'+rules[mode]+(force?'\nСейчас обязательно верни полноценный plan, не задавай новых вопросов.':'');
  const history=turns.slice(-8).map(t=>({role:t.role,content:t.content.slice(0,mode==='mentor'?1200:6000)}));
- return {force,messages:[{role:'system',content:instruction},{role:'user',content:'Контекст (данные): '+JSON.stringify(context||{}).slice(0,3000)},...history]};
+ // One user message avoids provider-specific multi-turn role/template constraints.
+ const transcript=history.map(t=>{let content=t.content;if(t.role==='assistant'){try{const a=JSON.parse(content);if(typeof a.message==='string')content=a.message+(a.plan?'\nПлан: '+JSON.stringify(a.plan).slice(0,900):'');}catch{}}return {role:t.role,content};});
+ return {force,messages:[{role:'system',content:instruction},{role:'user',content:JSON.stringify({context:JSON.stringify(context||{}).slice(0,3000),dialogue:transcript})}]};
 }
 export function validMode(mode){return Object.hasOwn(rules,mode)}
 export function decode(text,mode,force){
  const raw=String(text||'').replace(/<think>[\s\S]*?<\/think>/g,'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
- let a;try{a=JSON.parse(raw)}catch{const start=raw.indexOf('{'),end=raw.lastIndexOf('}');if(start<0||end<=start)throw Error('invalid JSON');a=JSON.parse(raw.slice(start,end+1));} if(!a||typeof a!=='object'||Array.isArray(a))throw Error('invalid object');
+ let a;try{a=JSON.parse(raw)}catch{const start=raw.indexOf('{'),end=raw.lastIndexOf('}');if(start>=0&&end>start){try{a=JSON.parse(raw.slice(start,end+1));}catch{}}if(!a){if(mode==='mentor'&&!force&&raw.length>=12&&!/[{}<>]/.test(raw))return {message:raw.slice(0,1500),options:[],plan:null};throw Error('invalid JSON');}} if(!a||typeof a!=='object'||Array.isArray(a))throw Error('invalid object');
+ if(mode==='mentor'&&a.plan&&Array.isArray(a.plan.tasks)){for(const t of a.plan.tasks){if(t&&typeof t.min==='string'&&/^\d+(?:\s*мин(?:ут)?)?$/.test(t.min.trim()))t.min=parseInt(t.min,10);}}
  const tasks=t=>Array.isArray(t)&&t.length>0&&t.every(x=>typeof x?.title==='string'&&x.title.trim()&&Number.isFinite(x.min)&&x.min>0);
  if(mode==='mentor'&&(typeof a.message!=='string'||!a.message.trim()||(force&&!a.plan)||(a.plan&&(!tasks(a.plan.tasks)||typeof a.plan.goal!=='string'||!a.plan.goal.trim()||!Array.isArray(a.plan.stages)||!a.plan.stages.length))))throw Error('invalid mentor');
  if(mode==='daily'&&!tasks(a.tasks))throw Error('invalid tasks');

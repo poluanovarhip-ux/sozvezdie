@@ -213,7 +213,7 @@ export default {
       success=true;return response;
     } catch(e) {
       if(e?.name==='TimeoutError'||e?.name==='AbortError')reason='timeout';
-      console.log('AI failure',mode,reason);
+      console.log('AI failure',mode,reason,e?.name||'Error',e?.message==='invalid mentor'?'invalid mentor':e?.message==='invalid JSON'?'invalid JSON':'');
     } finally {if(!success)restoreQuota(env,receipt);}
     return Response.json({error:reason,quota:await status(env,user.id)},{status:502});
   },
