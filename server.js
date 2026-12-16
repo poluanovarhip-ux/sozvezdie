@@ -19,6 +19,7 @@ catch (err) { console.error(err.message); process.exit(1); }
 if (!store.encrypted) console.warn('ВНИМАНИЕ: данные хранятся без шифрования (ALLOW_PLAINTEXT=1).');
 
 const env = {
+  ...Object.fromEntries(["AI_RESERVE_MICRO_BYN","AI_MONTH_MICRO_BYN","AI_PRO_MICRO_BYN","AI_FREE_MICRO_BYN","STAR_NET_BYN","HOST_MONTH_BYN"].map(k=>[k,e[k]])),
   BOT_TOKEN: e.BOT_TOKEN,
   API_KEY: e.API_KEY,
   AI_URL: e.AI_URL || 'https://api.aiai.by/v1/chat/completions',
@@ -27,6 +28,8 @@ const env = {
   PRO_LIMIT: e.PRO_LIMIT,
   PRICE_STARS: e.PRICE_STARS,
   GLOBAL_LIMIT: e.GLOBAL_LIMIT,
+  FREE_GLOBAL_MONTH: e.FREE_GLOBAL_MONTH,
+  PRO_GLOBAL_MONTH: e.PRO_GLOBAL_MONTH,
   ALLOWED_IDS: e.ALLOWED_IDS,
   ADMIN_ID: e.ADMIN_ID,
   SUPPORT_CONTACT: e.SUPPORT_CONTACT,
@@ -109,6 +112,7 @@ setInterval(async () => {
   busy = false;
 }, 60_000);
 
+if(store.encrypted){try{store.backup()}catch(e){console.error('Backup failed',e.message)}setInterval(()=>{try{store.backup()}catch(e){console.error('Backup failed',e.message)}},86400000).unref()}
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
 // Платёж нельзя терять: если не записался, пробуем ещё, а потом пишем в лог, кому выдать вручную.
@@ -122,6 +126,7 @@ async function handle(u) {
       await pause(2000);
     }
   }
+  if (paid) throw new Error('Payment not persisted; retry update');
 }
 
 async function startBot() {
@@ -151,7 +156,8 @@ async function startBot() {
       const updates = await tg(env, 'getUpdates', { offset, timeout: 50, allowed_updates: ['message', 'pre_checkout_query'] }, 65_000);
       if (!updates.ok) { console.log('getUpdates:', updates.description); await pause(5000); continue; }
       // Параллельно: ответ на pre_checkout_query должен уйти в течение 10 секунд.
-      await Promise.all(updates.result.map(u => { offset = Math.max(offset, u.update_id + 1); return handle(u); }));
+      await Promise.all(updates.result.map(handle));
+      for (const u of updates.result) offset = Math.max(offset, u.update_id + 1);
     } catch (err) { console.log('Telegram:', String(err.message)); await pause(5000); }
   }
 }

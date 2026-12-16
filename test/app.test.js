@@ -17,7 +17,7 @@ const sign = id => {
 };
 const dir = () => mkdtempSync(join(tmpdir(), 's-'));
 const mkEnv = (extra = {}) => ({ BOT_TOKEN: token, API_KEY: 'k', AI_URL: 'https://ai.test', AI_MODEL: 'm',
-  FREE_LIMIT: '2', PRO_LIMIT: '4', PRICE_STARS: '150', ADMIN_ID: '1', LIMITS: createStore(dir(), 'secret-key-for-tests'), ...extra });
+  AI_RESERVE_MICRO_BYN:100, AI_MONTH_MICRO_BYN:100000, AI_PRO_MICRO_BYN:10000, AI_FREE_MICRO_BYN:10000, FREE_LIMIT: '2', PRO_LIMIT: '4', PRICE_STARS: '150', ADMIN_ID: '1', LIMITS: createStore(dir(), 'secret-key-for-tests'), ...extra });
 const post = (env, path, body) => app.fetch(new Request('https://x' + path, { method: 'POST', body: JSON.stringify(body) }), env);
 
 let calls;
@@ -53,11 +53,11 @@ test('ИИ: подпись, формат запроса, лимит беспла
 test('платежи: проверка счёта, повтор, чужой payload', async () => {
   mockFetch();
   const env = mkEnv();
-  await handleUpdate(env, { pre_checkout_query: { id: 'q1', from: { id: 7 }, currency: 'XTR', invoice_payload: 'sub1:7' } });
+  await handleUpdate(env, { pre_checkout_query: { id: 'q1', total_amount: 150, from: { id: 7 }, currency: 'XTR', invoice_payload: 'sub1:7' } });
   assert.equal(calls.at(-1).body.ok, true);
-  await handleUpdate(env, { pre_checkout_query: { id: 'q2', from: { id: 8 }, currency: 'XTR', invoice_payload: 'sub1:7' } });
+  await handleUpdate(env, { pre_checkout_query: { id: 'q2', total_amount: 150, from: { id: 8 }, currency: 'XTR', invoice_payload: 'sub1:7' } });
   assert.equal(calls.at(-1).body.ok, false);
-  await handleUpdate(env, { pre_checkout_query: { id: 'q3', from: { id: 7 }, currency: 'USD', invoice_payload: 'sub1:7' } });
+  await handleUpdate(env, { pre_checkout_query: { id: 'q3', total_amount: 150, from: { id: 7 }, currency: 'USD', invoice_payload: 'sub1:7' } });
   assert.equal(calls.at(-1).body.ok, false);
 
   await handleUpdate(env, pay(7, 'dup'), 'https://x');
@@ -78,7 +78,7 @@ test('счёт: ссылка, повторная покупка закрыта',
   assert.equal(j.link, 'https://t.me/$inv');
   const inv = calls.find(c => c.method === 'createInvoiceLink').body;
   assert.equal(inv.currency, 'XTR'); assert.equal(inv.subscription_period, 2592000);
-  assert.equal(inv.prices[0].amount, 150); assert.equal(inv.payload, 'sub1:7');
+  assert.equal(inv.prices[0].amount, 150); assert.match(inv.payload, /^ord:/);
   await handleUpdate(env, pay(7, 'c2'), 'https://x');
   assert.equal((await post(env, '/api/sub', { initData: id, action: 'invoice' })).status, 409);
 });
@@ -126,3 +126,20 @@ test('хранилище: шифрование, неверный ключ, ми�
   assert.equal(await m.get('k'), 'old'); await m.put('z', '1'); await m.flush();
   assert.ok(!readFileSync(join(d2, 'data.json')).toString('latin1').includes('old'));
 });
+
+test('неверная сумма не выдаёт подписку', async () => {
+  mockFetch(); const env = mkEnv();
+  await handleUpdate(env, {pre_checkout_query:{id:'wrong',from:{id:7},currency:'XTR',invoice_payload:'sub1:7',total_amount:1}});
+  assert.equal(calls.at(-1).body.ok,false);
+  await assert.rejects(handleUpdate(env,pay(7,'wrong','sub1:7',{total_amount:1})));
+  assert.equal(await env.LIMITS.get('sub:7'),null);
+});
+test('параллельные запросы не превышают квоту', async () => {
+  mockFetch(); const env = mkEnv();
+  const results = await Promise.all(Array.from({length:8},()=>post(env,'/api/mentor',{initData:sign(7),turns:[{role:'user',content:'hi'}]})));
+  assert.equal(results.filter(r=>r.status===200).length,2);
+});
+test('money ceiling fails closed and persists',async()=>{mockFetch();const env=mkEnv({AI_MONTH_MICRO_BYN:100});const ask=()=>post(env,'/api/mentor',{initData:sign(88),turns:[{role:'user',content:'hi'}]});assert.equal((await ask()).status,200);assert.equal((await ask()).status,429);assert.equal(await env.LIMITS.get('money:'+new Date().toISOString().slice(0,7)),'100');});
+test('admin endpoint protected',async()=>{mockFetch();const env=mkEnv();assert.equal((await post(env,'/api/admin',{initData:sign(7)})).status,403);assert.equal((await post(env,'/api/admin',{initData:sign(1)})).status,200);});
+test('package invoice credits only once',async()=>{mockFetch();const env=mkEnv();await post(env,'/api/sub',{initData:sign(7),action:'invoice',count:50});const inv=calls.find(c=>c.method==='createInvoiceLink').body;assert.equal(inv.subscription_period,undefined);await handleUpdate(env,pay(7,'pack',inv.payload));await handleUpdate(env,pay(7,'pack',inv.payload));assert.equal(await env.LIMITS.get('credits:7'),'50');});
+test('encrypted backup restores',async()=>{const s=createStore(dir(),'secret-key-for-tests');await s.put('k','value');const path=s.backup();const target=dir();writeFileSync(join(target,'data.json'),readFileSync(path));assert.equal(await createStore(target,'secret-key-for-tests').get('k'),'value');});
