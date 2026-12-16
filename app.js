@@ -216,14 +216,24 @@ export default {
     const quota = await status(env, user.id);
     const {messages, force} = buildMessages(mode, turns, body.context, quota);
     // Лимиты: у бесплатных и подписчиков разные, плюс общий потолок на день.
-    const payload = aiPayload(env, messages, force, mode);
+    const intro = mode === 'mentor' && body.context?.intro === true;
+    const payload = aiPayload(env, messages, force, mode, intro);
     if (aiBlocked(env)) {console.log('AI refused cooldown');return Response.json({error:'unavailable',quota:await status(env,user.id)},{status:503});}
     if(await env.LIMITS.get('ai:disabled')){console.log('AI refused disabled');return Response.json({error:'unavailable'},{status:503});}
     const release=acquire(env,String(user.id));if(!release)return fail(429);
     try {
     if(body.requestId!==undefined){if(typeof body.requestId!=='string'||!/^[-a-f0-9]{36}$/.test(body.requestId))return fail(400);let fresh=false;await env.LIMITS.update('ai-request:'+user.id+':'+body.requestId,v=>{if(v)return undefined;fresh=true;return '1'},{expirationTtl:86400});if(!fresh)return fail(409);env.LIMITS.flush?.();}
     const receipt = {costFactor: Math.ceil(payload.max_tokens/1200)};
-    const refusal = await takeQuota(env, user.id, receipt);
+    let refusal = await takeQuota(env, user.id, receipt);
+    // Если увеличенный резерв не помещается, пробуем прежний лимит до вызова провайдера.
+    if (intro && refusal === 'budget') {
+      payload.max_tokens = 4096;
+      receipt.costFactor = Math.ceil(payload.max_tokens/1200);
+      refusal = await takeQuota(env, user.id, receipt);
+    }
+    if (refusal === 'budget' || refusal === 'global') {
+      await recordAI(env,{mode,intro,success:false,reason:refusal,ms:0});
+    }
     if (refusal) {console.log('AI refused',refusal);const entitlement=['free_limit','pro_limit'].includes(refusal);return Response.json({error:entitlement?refusal:'unavailable',quota:await status(env,user.id)}, {status:refusal==='free_limit'?402:entitlement?429:503});}
     let success=false, reason='upstream_error', telemetry={};
     const started=Date.now();
@@ -234,21 +244,21 @@ export default {
         body:JSON.stringify(payload),
         signal:AbortSignal.timeout(120000),
       });
-      if(!res.ok){reason='upstream_http';console.log('AI HTTP',res.status,'ms='+ (Date.now()-started));throw Error(reason);}
+      if(!res.ok){telemetry.http=res.status;if(res.status===429)markAI(env);reason='upstream_http';console.log('AI HTTP',res.status,'ms='+ (Date.now()-started));throw Error(reason);}
       reason='invalid_json';
       const data=await res.json();
       const {text,finish,usage}=readAI(data); telemetry={finish,usage};
       console.log('AI response',mode,'finish='+finish,'chars='+text.length,'ms='+(Date.now()-started),JSON.stringify(usage));
-      if(!text.trim()){reason=finish==='length'?'token_limit':'empty_response';markAI(env);throw Error(reason);}
+      if(!text.trim()){reason=finish==='length'?'token_limit':'empty_response';throw Error(reason);}
       reason='invalid_json';
       const result=decode(text,mode,force);
       const response=Response.json({text:JSON.stringify(result),quota:await status(env,user.id)});
       clearAI(env);success=true;return response;
     } catch(e) {
       if(e?.name==='TimeoutError'||e?.name==='AbortError')reason='timeout';
-      if(reason==='invalid_json'||reason==='timeout'||reason==='upstream_http'||reason==='upstream_error')markAI(env);
+      if(reason==='invalid_json' && telemetry.finish==='length')reason='token_limit';
       console.log('AI failure',mode,reason,e?.name||'Error',e?.message==='invalid mentor'?'invalid mentor':e?.message==='invalid JSON'?'invalid JSON':'');
-    } finally {if(!success)restoreQuota(env,receipt); await recordAI(env,{mode,success,reason:success?null:reason,ms:Date.now()-started,...telemetry});}
+    } finally {if(!success)restoreQuota(env,receipt); await recordAI(env,{mode,intro,maxTokens:payload.max_tokens,success,reason:success?null:reason,ms:Date.now()-started,...telemetry});}
     return Response.json({error:'unavailable',quota:await status(env,user.id)},{status:502});
     } finally {release();}
   },

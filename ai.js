@@ -1,6 +1,6 @@
 // Single paid attempt; no speculative retries or unsupported provider parameters.
-export function aiPayload(env,messages,force,mode){
- const plan=force||mode==='daily'||(mode==='mentor'&&/план|этап|распиши|стратеги/i.test(messages.at(-1)?.content||''));
+export function aiPayload(env,messages,force,mode,intro=false){
+ const plan=(intro&&mode==='mentor')||force||mode==='daily'||(mode==='mentor'&&/план|этап|распиши|стратеги/i.test(messages.at(-1)?.content||''));
  return {model:env.AI_MODEL,max_tokens:plan?8192:4096,messages};
 }
 export function readAI(data){
@@ -13,5 +13,5 @@ export function readAI(data){
 }
 const cooldown=new WeakMap();
 export const aiBlocked=env=>(cooldown.get(env)||0)>Date.now();
-export const markAI=env=>cooldown.set(env,Date.now()+300000);
+export const markAI=env=>cooldown.set(env,Date.now()+10000);
 export const clearAI=env=>cooldown.delete(env);

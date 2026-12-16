@@ -251,25 +251,36 @@ function clean(a){
  return{message:str(a?.message,1500)||(tasks.length?'Вот план.':''),options:(Array.isArray(a?.options)?a.options:[]).slice(0,4).map(o=>str(o,60)).filter(Boolean),plan:tasks.length?{about:str(a.plan.about,400),link:str(a.plan.link,200),goal:str(a.plan.goal,140),tasks,stages:(Array.isArray(a.plan.stages)?a.plan.stages:[]).slice(0,8).map(x=>({title:str(x?.title,80),result:str(x?.result,160),days:Math.max(1,Math.min(90,Math.round(+x?.days)||7)),steps:(Array.isArray(x?.steps)?x.steps:[]).slice(0,5).map(p=>({t:str(p,80),done:false})).filter(p=>p.t)})).filter(x=>x.title)}:null}}
 async function ask(){
  if(!sample||busy)return;busy=true;aiErr='';render();
- const turns=[{role:'assistant',content:JSON.stringify(first())},...st.chat.slice(-16).map(m=>({role:m.role,content:m.content}))];
+ const turns=[{role:'assistant',content:JSON.stringify(first())},...st.chat.slice(-8).map(m=>{
+  if(m.role==='assistant'){
+   try{const a=JSON.parse(m.content);return {role:m.role,content:JSON.stringify({message:str(a.message,800),plan:a.plan?{goal:str(a.plan.goal,140)}:null})}}catch{}
+  }
+  return {role:m.role,content:str(m.content,1000)}
+ })];
  const chat=st.chat;
  try{
   const a=clean(await sample.json(turns,{mode:'mentor',context:mentorContext()}));
   if(!a.message)throw{code:'invalid_json'};
   if(chat===st.chat){chat.push({role:'assistant',content:JSON.stringify(a)});if(a.plan){st.plan=a.plan;skip=[];introMore=false;if(a.plan.about)st.about=a.plan.about}save()}
  }catch(e){
-  if(['not_granted','sampling_disabled','not_declared','capability_disabled','capability_removed'].includes(e?.code)){sample=null;aiState='off'}
+  if(chat!==st.chat)aiErr='';
+  else if(['not_granted','sampling_disabled','not_declared','capability_disabled','capability_removed'].includes(e?.code)){sample=null;aiState='off'}
   else if(e?.code=='free_limit'){needPay=true;aiErr='';loadSub()}
-  else aiErr=e?.code==='pro_limit'?'Запросы на этот месяц закончились.':e?.code==='rate_limited'?'Попробуй немного позже.':'Наставник временно недоступен. Попробуй немного позже.'}
+  else aiErr=e?.code==='pro_limit'?'Запросы на этот месяц закончились.':e?.code==='rate_limited'?'Попробуй немного позже.':'Ответ не пришёл. Твоё сообщение осталось в чате. Можно повторить запрос.'}
  busy=false;render();
- document.getElementById('end')?.scrollIntoView({block:'nearest'})}
+ if(tab==='intro'&&st.plan&&!introMore)scrollTo(0,0);
+ else document.getElementById('end')?.scrollIntoView({block:'nearest'})}
 function say(text){text=text.trim();if(!text||busy||!sample)return;chatDraft='';const field=document.getElementById('msg');if(field)field.value='';st.chat.push({role:'user',content:text.slice(0,500)});save();ask()}
 function take(replace){
  const pick=st.plan.tasks.filter((_,i)=>!skip.includes(i));if(!pick.length)return;
  if(st.demo){const{name,chat,plan,rem,fin}=st;st=fresh(false);Object.assign(st,{name,chat,plan,rem,fin,about:plan.about,introDone:0});syncSpheres();replace=true}
  pick.forEach(t=>{if(t.s.startsWith('new:'))t.s=addSphere(t.s.slice(4))||'will'});if(st.plan.about)st.about=st.plan.about;
  const add=pick.map(aiTask),stages=st.plan.stages||[];
- const had=goals().length,g=stages.length?{id:Date.now(),goal:st.plan.goal,stages,stage:0,from:key(),s:add[0]?.s,link:st.plan.link}:null;
+ if(st.plan.starter){
+  add.forEach(t=>{delete t.ai});
+  stages[0].steps=pick.map(t=>({t:t.title,done:false}))
+ }
+ const had=goals().length,g=stages.length?{id:Date.now(),goal:st.plan.goal,manual:!!st.plan.starter,stages,stage:0,from:key(),s:add[0]?.s,link:st.plan.link}:null;
  if(g){add.forEach(t=>t.g=[g.id]);st.goals=[...goals(),g]}
  if(!st.introDone){st.introDone=1;st.chat=[]}
  st.tasks=had?[...st.tasks.filter(t=>!add.some(n=>n.title==t.title)),...add]:replace?add:[...st.tasks.filter(t=>!t.ai),...add];
@@ -615,7 +626,7 @@ function sphereCard(){
 
 /* знакомство при первом входе */
 const needIntro=()=>!st.introDone;
-const first=()=>st.introDone?FIRST:{message:'Привет! Я твой наставник. Сначала познакомимся, чтобы задачи подходили именно тебе. Как тебя зовут и чем ты сейчас занимаешься?',options:['Учусь','Работаю','Своё дело','Ищу себя']};
+const first=()=>st.introDone?FIRST:{message:'Что хочешь успеть или изменить? Напиши цель своими словами. Если знаешь, сколько времени есть сегодня, добавь и это.',options:['Успевать дела по дому','Читать каждый день','Больше двигаться','Начать своё дело']};
 
 /* сводка для профиля */
 function profile(){
@@ -629,17 +640,27 @@ function profile(){
 
 /* вступление: приветствие → разговор → подбор */
 let introGo=false,introMore=false;
+function starterPlan(){
+ const goal=st.chat.filter(m=>m.role==='user').at(-1)?.content?.trim().slice(0,140);
+ if(!goal||busy||st.introDone)return;
+ const home=/по дому|домашн|уборк|порядок дома/i.test(goal);
+ const steps=home?['Выписать дела по дому на сегодня','Выбрать одно срочное дело и начать его','Назначить время для оставшихся дел']:
+  ['Записать, какой результат нужен сегодня','Сделать самый простой шаг к цели','Отметить результат и выбрать следующий шаг'];
+ st.plan={starter:true,goal,about:'',stages:[{title:'Первые 15 минут',days:1,result:'Есть первый результат',steps:steps.map(t=>({t,done:false}))}],
+  tasks:steps.map(title=>({title,s:'will',min:5,why:''}))};
+ skip=[];introMore=false;aiErr='';
+}
 function introView(){
  preview=0;
- if(!introGo&&!st.chat.length){preview=4;return`<div class="intro"><span class="cap">Созвездие</span><h1>Расскажи о себе, а я подберу твой путь</h1>${canvas(280)}
-  <span class="mute">Пара минут разговора с ИИ: кто ты и чего хочешь. Потом покажу сферы, цель по этапам и задачи под тебя.</span>
+ if(!introGo&&!st.chat.length){preview=4;return`<div class="intro"><span class="cap">Созвездие</span><h1>Что хочешь сделать сегодня?</h1>${canvas(280)}
+  <span class="mute">Напиши одну цель. ИИ-наставник предложит первые шаги, а ты выберешь задачи на сегодня.</span>
   <button class="pri" data-introgo>Начать разговор</button><button data-skipintro>Пропустить</button></div>`}
  if(st.plan&&!busy&&!introMore){
   const p=st.plan,count={};p.tasks.forEach(t=>count[t.s]=(count[t.s]||0)+1);
-  return`<div class="intro"><span class="cap">Твой подбор</span><h1>Вот что тебе подойдёт</h1>
+  return`<div class="intro"><span class="cap">${p.starter?'Стартовый шаблон без ИИ':'Твой подбор'}</span><h1>Твой план на сегодня</h1>
   ${p.about?`<section class="card"><span class="cap">Кто ты</span><span>${esc(p.about)}</span></section>`:''}
   <section class="card"><span class="cap">Сферы, которые качаем</span><div class="chips">${Object.entries(count).map(([k,n])=>`<span class="tag" style="--c:${sColor(k)}">${esc(sName(k))} · ${n}</span>`).join('')}</div></section>
-  <section class="card focus"><span class="cap">Цель</span><h2>${esc(p.goal)}</h2>${(p.stages||[]).map((x,i)=>`<div class="task"><div><b>${i+1}. ${esc(x.title)}</b><div class="mute">${g.manual?x.steps.length+' шагов':esc(x.result)+' · '+x.days+' дн.'}</div></div></div>`).join('')}</section>
+  <section class="card focus"><span class="cap">Цель</span><h2>${esc(p.goal)}</h2>${(p.stages||[]).map((x,i)=>`<div class="task"><div><b>${i+1}. ${esc(x.title)}</b><div class="mute">${esc(x.result)+' · '+x.days+' дн.'}</div></div></div>`).join('')}</section>
   <section class="card"><span class="cap">Задачи на первый день</span>${p.tasks.map((t,i)=>`<label class="task" style="--c:${sColor(t.s)}"><input type="checkbox" data-pick="${i}" ${skip.includes(i)?'':'checked'}><div><b>${esc(t.title)}</b><div class="mute">${esc(sName(t.s))} · ${t.min} мин</div><div class="mute">${esc(t.why||'')}</div></div></label>`).join('')}</section>
   <button class="pri" data-take="0">Начать путь</button><button data-more>Поправить в разговоре</button></div>`}
  const msgs=[{role:'assistant',content:JSON.stringify(first())},...st.chat],last=msgs[msgs.length-1],off=aiState!='ok';
@@ -648,7 +669,7 @@ function introView(){
  return`<div class="intro"><div class="row"><span class="cap">Знакомство · ${sub?`осталось ${sub.left} ${sub.left%100>=11&&sub.left%100<=14?'запросов':sub.left%10===1?'запрос':[2,3,4].includes(sub.left%10)?'запроса':'запросов'}`:""}</span><button data-skipintro>Пропустить</button></div><div class="bar"><i style="width:${Math.min(92,8+answered*16)}%"></i></div>
  <div class="talk" aria-live="polite">${msgs.map(m=>{if(m.role=='user')return`<div class="say me">${esc(m.content)}</div>`;let a={};try{a=JSON.parse(m.content)}catch(e){}return`<div class="say">${esc(a.message||'')}</div>`}).join('')}${busy?'<div class="say mute">Думаю…</div>':''}</div>
  ${aiState=='off'?'<span class="mute">ИИ здесь недоступен. Нажми «Пропустить», задачи можно добавить вручную.</span>':''}
- ${paywall()}${aiErr?`<span class="mute" style="color:var(--body)">${aiErr}</span>`:''}${!busy&&!off&&last.role=='user'&&!needPay?'<button data-retry>Повторить</button>':''}
+ ${paywall()}${aiErr?`<span class="mute" style="color:var(--body)">${aiErr}</span>`:''}${!busy&&!off&&last.role=='user'&&!needPay?'<button data-retry>Повторить</button>'+(aiErr?'<button data-starter>Начать с шаблона на 15 минут без ИИ</button>':''):''}
  ${opts.length&&!off?`<div class="chips">${opts.map(o=>`<button data-say="${esc(o)}">${esc(o)}</button>`).join('')}</div>`:''}
  <form id="chatf"><textarea id="msg" rows="2" enterkeyhint="enter" wrap="soft" placeholder="Напиши своими словами" maxlength="500" autocomplete="off" aria-label="Сообщение" ${off?'disabled':''}></textarea><button class="pri" ${off||busy?'disabled':''}>Отправить</button></form>
  ${st.plan&&introMore?'<button data-result>Вернуться к подбору</button>':''}<span class="mute" id="end">Отвечает ИИ, он может ошибаться.</span></div>`}
@@ -771,6 +792,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
     try{localStorage.setItem(storageKey,JSON.stringify(st))}catch(e){}render()}).catch(()=>{delMsg='Не получилось удалить. Попробуй позже.';render()})
    return}}
  else if(d.say){say(d.say);return}
+ else if('starter' in d)starterPlan();
  else if('retry' in d){ask();return}
  else if('again' in d){st.chat=[];st.plan=null;aiErr='';skip=[]}
  else if(d.take)take(d.take=='1');
@@ -789,7 +811,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(d.delgoal){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Удалить?';return}F().goals=F().goals.filter(g=>g.id!=d.delgoal)}
  else if('skipintro' in d){st.introDone=1;st.chat=[];st.plan=null;tab='today';preview=0}
  else if('introgo' in d){introGo=true;st.chat=[];st.plan=null;st.about='';preview=0;scrollTo(0,0)}
- else if('more' in d){introMore=true}
+ else if('more' in d){introMore=true;aiErr=''}
  else if('result' in d){introMore=false;scrollTo(0,0)}
  else if('intro' in d){st.introDone=0;st.about='';st.chat=[];st.plan=null;introGo=false;introMore=false;aiErr='';tab='intro';scrollTo(0,0)}
  else if(d.delsphere){if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Удалить?';return}delSphere(d.delsphere)}

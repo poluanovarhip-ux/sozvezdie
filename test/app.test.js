@@ -179,7 +179,7 @@ test('V7 five sequential turns with V3-compatible alternating roles',async()=>{
 test('V7 empty provider response restores quota; content parts accepted',async()=>{
  const env=mkEnv({FREE_LIMIT:'5'});const ask=()=>post(env,'/api/mentor',{initData:sign(1234),turns:[{role:'assistant',content:'Привет'},{role:'user',content:'Хочу план'}]});
  globalThis.fetch=async()=>Response.json({choices:[{finish_reason:'length',message:{content:''}}]});let r=await ask();assert.equal(r.status,502);let a=await r.json();assert.equal(a.error,'unavailable');assert.equal(a.quota.left,5);
- const paused=await ask();assert.equal(paused.status,503);assert.equal((await paused.json()).error,'unavailable');clearAI(env);
+ // Следующий запрос сразу доступен без ручного снятия блокировки.
  globalThis.fetch=async()=>Response.json({choices:[{finish_reason:'stop',message:{content:[{type:'text',text:'Расскажи, сколько времени есть.'}]}}]});r=await ask();assert.equal(r.status,200);assert.equal((await r.json()).quota.left,4);
 });
 
@@ -305,4 +305,33 @@ test('После перезапуска очередь сохраняется, �
   env.LIMITS=createStore(path);
   await startBotUser(env,806);
   assert.equal(await env.LIMITS.get(key),null);
+});
+
+test('Знакомство: смена темы, увеличенный ответ и план после сбоя другого пользователя', async t=>{
+ const env=mkEnv({FREE_LIMIT:'5'});
+ const turns=[{role:'user',content:'Своё дело'},{role:'assistant',content:'{"message":"Какая главная цель?"}'},{role:'user',content:'Выполнять вовремя задачи по дому'}];
+ const ask=id=>post(env,'/api/mentor',{initData:sign(id),turns,context:{intro:true}});
+ const plan={goal:'Домашние дела',tasks:[{title:'Выбрать дело',min:'5 мин'}],stages:['Первые шаги']};
+ const requests=[];
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  requests.push(JSON.parse(options.body));
+  if(requests.length===1)return Response.json({choices:[{finish_reason:'length',message:{content:'{"message":'}}]});
+  return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(plan)}}]});
+ });
+ assert.equal((await ask(12301)).status,502);
+ const response=await ask(12302);
+ assert.equal(response.status,200);
+ assert.equal(JSON.parse((await response.json()).text).plan.tasks[0].min,5);
+ assert.equal(requests[1].max_tokens,8192);
+ assert.match(requests[1].messages[0].content,/последняя конкретная цель/);
+ assert.equal(requests[1].messages.at(-1).content,turns.at(-1).content);
+ assert.equal((await ask(12301)).status,200);
+});
+test('Знакомство: при малом бюджете выбирается прежний лимит до отправки',async t=>{
+ const env=mkEnv({FREE_LIMIT:'5',AI_FREE_MICRO_BYN:400});
+ const f=t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{message:{content:'{"message":"Какая цель?"}'}}]}));
+ const r=await post(env,'/api/mentor',{initData:sign(12303),context:{intro:true},turns:[{role:'user',content:'Привет'}]});
+ assert.equal(r.status,200);
+ assert.equal(f.mock.callCount(),1);
+ assert.equal(JSON.parse(f.mock.calls[0].arguments[1].body).max_tokens,4096);
 });
