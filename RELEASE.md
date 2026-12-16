@@ -23,3 +23,8 @@ Server prompts in prompts.js, four explicit modes, bounded context, JSON validat
 - Admin private bot command `/restorequota ID 3` restores up to three used monthly requests; does not change monetary reserves. Verify ID and count before use.
 - Existing Railway budget variables remain required. A user who exhausted monetary reserve can still be blocked even with restored quota. No automatic historical restoration.
 - 18 local tests passed with mocked APIs. Live AIAI, crash recovery, persistent idempotency and fallback plan generation not implemented/verified. No guarantee of plan within five requests.
+
+## Pilot V6 — mentor compatibility
+- Send bounded dialogue as data in one user message after server system instructions; avoid multi-turn provider role constraints.
+- Accept plain text for non-forced mentor replies; normalize numeric task durations. Forced plans still require valid structured data; failures restore user quota, not money reserve.
+- Added five-turn mocked regression test; 19 tests pass. Live AIAI compatibility and root cause remain unverified. No new environment variables.
