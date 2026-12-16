@@ -34,3 +34,10 @@ Server prompts in prompts.js, four explicit modes, bounded context, JSON validat
 - Log AI start, role sequence, force flag, HTTP status, elapsed time, finish reason and response length, without user content or API keys. Empty responses distinguished; text content arrays supported. /status exposes pilot-v7.
 - Preserve quota restoration, monetary reserves, payments and forced-plan validation. No automatic retry or fallback plan. Existing budget variables still required. Real AIAI compatibility unverified.
 - Optional `node ai-check.mjs` with API_KEY in environment: two paid synthetic calls directly to AIAI, outside application quota/budget; run only with provider budget available. Never share key. Stop on first failure.
+
+## V8 — AIAI empty response / finish=length
+- Ordinary requests: 4096 output tokens; forced plans, daily and explicit plan requests: 8192. These are experimental limits, not verified against live AIAI. No unsupported reasoning parameters and no automatic paid retries.
+- Shorter mentor history; preserve alternating roles and existing JSON schema. Log numeric usage only, never prompts or reasoning. Empty/truncated hidden reasoning is not shown.
+- On empty response, HTTP failure, invalid JSON or timeout, pause new AI calls for 5 minutes per running server instance. Existing in-flight calls can still complete; restart clears pause. User entitlement restored, monetary reservation and global attempt remain counted.
+- Existing AI_RESERVE_MICRO_BYN is treated as baseline for 1200 output tokens; reserve multiplied by 4 or 7 respectively. This is a conservative heuristic, not a verified tariff bound. Do not lower it or raise monthly caps blindly. Verify actual provider tariffs and enforce external balance limit. Existing caps may block requests sooner. No data migration.
+- Live test: first send ONE message, inspect Railway AI response finish/chars/usage and AIAI debit; only if successful send next message. Optional `node ai-check.mjs` sends one paid synthetic call outside application budget; `--two` sends up to two. No live call performed during packaging.
