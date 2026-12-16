@@ -54,7 +54,8 @@ for (const name of ['BOT_TOKEN', 'API_KEY']) if (!env[name]) console.warn(`Не 
 if (!env.ADMIN_ID) console.warn('Не задан ADMIN_ID: команды /stats, /grant, /refund недоступны.');
 
 // Что настроено (без самих ключей): открывается по адресу /status
-const status = { bot: null, aiKey: Boolean(env.API_KEY) };
+const status = { version: 'pilot-v7', bot: null, aiKey: Boolean(env.API_KEY) };
+console.log('Sozvezdie pilot-v7 AI compatibility');
 const publicUrl = e.PUBLIC_URL || (e.RAILWAY_PUBLIC_DOMAIN ? `https://${e.RAILWAY_PUBLIC_DOMAIN}` : '');
 
 const CSP = [

@@ -199,16 +199,24 @@ export default {
     const refusal = await takeQuota(env, user.id, receipt);
     if (refusal) return Response.json({error:refusal,quota:await status(env,user.id)}, {status:refusal==='free_limit'?402:429});
     let success=false, reason='upstream_error';
+    const started=Date.now();
+    console.log('AI start',mode,'roles='+messages.map(m=>m.role).join(','),'force='+force);
     try {
       const res = await fetch(env.AI_URL, {
         method:'POST', headers:{'content-type':'application/json',authorization:`Bearer ${env.API_KEY}`},
         body:JSON.stringify({model:env.AI_MODEL,max_tokens:force?2200:1200,messages}),
         signal:AbortSignal.timeout(120000),
       });
-      if(!res.ok){reason='upstream_http';console.log('AI HTTP',res.status);throw Error(reason);}
+      if(!res.ok){reason='upstream_http';console.log('AI HTTP',res.status,'ms='+ (Date.now()-started));throw Error(reason);}
       reason='invalid_json';
       const data=await res.json();
-      const result=decode(data.choices?.[0]?.message?.content,mode,force);
+      const choice=data.choices?.[0];
+      const content=choice?.message?.content;
+      const text=Array.isArray(content)?content.map(p=>typeof p?.text==='string'?p.text:'').join(''):typeof content==='string'?content:'';
+      const finish=['stop','length','content_filter','tool_calls'].includes(choice?.finish_reason)?choice.finish_reason:'unknown';
+      console.log('AI response',mode,'finish='+finish,'chars='+text.length,'ms='+(Date.now()-started));
+      if(!text.trim()){reason='empty_response';throw Error(reason);}
+      const result=decode(text,mode,force);
       const response=Response.json({text:JSON.stringify(result),quota:await status(env,user.id)});
       success=true;return response;
     } catch(e) {

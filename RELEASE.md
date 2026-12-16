@@ -28,3 +28,9 @@ Server prompts in prompts.js, four explicit modes, bounded context, JSON validat
 - Send bounded dialogue as data in one user message after server system instructions; avoid multi-turn provider role constraints.
 - Accept plain text for non-forced mentor replies; normalize numeric task durations. Forced plans still require valid structured data; failures restore user quota, not money reserve.
 - Added five-turn mocked regression test; 19 tests pass. Live AIAI compatibility and root cause remain unverified. No new environment variables.
+
+## Pilot V7 — recovery
+- Restore V3-compatible user/assistant wire format, with server-owned instructions in the first user message (not system). Merge consecutive same-role messages; bounded history retained. This weakens instruction priority, not an injection-proof boundary. No secrets in prompts.
+- Log AI start, role sequence, force flag, HTTP status, elapsed time, finish reason and response length, without user content or API keys. Empty responses distinguished; text content arrays supported. /status exposes pilot-v7.
+- Preserve quota restoration, monetary reserves, payments and forced-plan validation. No automatic retry or fallback plan. Existing budget variables still required. Real AIAI compatibility unverified.
+- Optional `node ai-check.mjs` with API_KEY in environment: two paid synthetic calls directly to AIAI, outside application quota/budget; run only with provider budget available. Never share key. Stop on first failure.
