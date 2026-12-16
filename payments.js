@@ -162,7 +162,7 @@ async function adminCommand(env, msg, cmd, args) {
     let acquired=false;await env.LIMITS.update('refund-pending:'+charge,v=>{if(v)return undefined;acquired=true;return '1'});if(!acquired)return reply('Возврат уже начат; требуется сверка.');env.LIMITS.flush?.();
     const r = await tg(env, 'refundStarPayment', { user_id: Number(rec.uid), telegram_payment_charge_id: charge });
     if (!r.ok) return reply('Возврат не подтверждён. Требуется сверка.');
-    env.LIMITS.transaction(tx=>{tx.put(`pay:${charge}`,JSON.stringify({...rec,refunded:true}));const sub=parse(tx.get(`sub:${rec.uid}`));if(rec.count)tx.put(`credits:${rec.uid}`,String(Math.max(0,(Number(tx.get(`credits:${rec.uid}`))||0)-rec.count)));else if(sub?.charge===charge)tx.put(`sub:${rec.uid}`,JSON.stringify({until:rec.previousUntil||Date.now()}));});
+    env.LIMITS.transaction(tx=>{tx.put(`pay:${charge}`,JSON.stringify({...rec,refunded:true}));const sub=parse(tx.get(`sub:${rec.uid}`));if(rec.count)tx.put(`credits:${rec.uid}`,String(Math.max(0,(Number(tx.get(`credits:${rec.uid}`))||0)-rec.count)));else if(sub?.charge===charge)tx.put(`sub:${rec.uid}`,JSON.stringify({until:sub.revokedAt>=rec.at?0:(rec.previousUntil||Date.now()),revokedAt:sub.revokedAt}));});
     await env.LIMITS.flush?.();
     return reply('Звёзды возвращены, доступ закрыт.');
   }

@@ -147,6 +147,7 @@ export default {
       // Платёжные записи остаются: они нужны для возвратов и учёта.
       await env.LIMITS.put(`erased:${user.id}`,String(Date.now()));
       await env.LIMITS.delete(`u:${user.id}`);
+      for(const k of (await env.LIMITS.list({prefix:'recovery:'+user.id+':'})).keys) await env.LIMITS.delete(k.name);
       await env.LIMITS.delete(`r:${user.id}`);
       await env.LIMITS.flush?.();
       return fail(200);
@@ -156,15 +157,25 @@ export default {
     if (pathname === '/api/state') {
       const key = `u:${user.id}`;
       const saved = parse(await env.LIMITS.get(key));
+      const owner = String(env.ADMIN_ID||'').split(',').map(x=>x.trim()).includes(String(user.id));
       if (body.data === undefined) {
-        if (!saved) return Response.json({ rev: 0, erased:!!await env.LIMITS.get('erased:'+user.id) });
-        return Response.json(saved.rev === body.rev ? { rev: saved.rev } : saved);
+        if (!saved) return Response.json({ rev: 0, owner, erased:!!await env.LIMITS.get('erased:'+user.id) });
+        return Response.json(saved.rev === body.rev ? { rev: saved.rev, owner } : {...saved, owner});
       }
       if (typeof body.data !== 'string' || body.data.length > 1_500_000) return fail(413);
       if (!validState(parse(body.data)) || !Number.isSafeInteger(body.rev) || body.rev<0) return fail(400);
       // Проверка версии и запись за один шаг: два устройства не затрут друг друга.
       if(await env.LIMITS.get('erased:'+user.id))return fail(410);
       let conflict = null, rev = 0;
+      const meaningful = x => !!(x&&(x.introDone||x.about||x.chat?.length||x.tasks?.length||x.goals?.length||x.fin?.ops?.length||x.fin?.goals?.length||Object.values(x.done||{}).some(a=>a.length)));
+      if (saved && meaningful(parse(saved.data)) && !meaningful(parse(body.data))) return Response.json({error:"empty_state_blocked"},{status:409});
+      if (!saved && body.rev !== 0) return Response.json({error:"missing_state"},{status:409});
+      if (saved && saved.rev===body.rev && saved.data!==body.data && meaningful(parse(saved.data))) {
+        await env.LIMITS.put('recovery:'+user.id+':'+saved.rev,JSON.stringify(saved),{expirationTtl:30*86400});
+        const snapshots=(await env.LIMITS.list({prefix:'recovery:'+user.id+':'})).keys.sort((a,b)=>a.name.localeCompare(b.name));
+        for(const k of snapshots.slice(0,-5)) await env.LIMITS.delete(k.name);
+        await env.LIMITS.flush?.();
+      }
       await env.LIMITS.update(key, cur => {
         const now = parse(cur);
         if (now && now.rev !== body.rev) { conflict = now; return undefined; }

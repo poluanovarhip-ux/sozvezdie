@@ -1,3 +1,4 @@
+import {validState} from './security.js';
 import { businessAdmin } from './admin-business.js';
 import { randomUUID } from 'node:crypto';
 import { status } from './payments.js';
@@ -22,7 +23,7 @@ export async function adminWeb(e,actor,b){
  }
  if(b.action==='audit'){const rows=(await Promise.all((await keys(e,'web-audit:')).map(async k=>parse(await e.LIMITS.get(k))))).filter(Boolean).sort((a,b)=>b.at-a.at);return json({rows:rows.slice(0,100)});}
  if(b.action==='prepare'){
-  if(!validId(id)||!['chat','intro','quota','gift'].includes(b.operation))return json({error:'Некорректное действие'},400);
+  if(!validId(id)||!['chat','intro','quota','gift','revoke','recover'].includes(b.operation))return json({error:'Некорректное действие'},400);
   if(!await e.LIMITS.get('u:'+id)&&!await e.LIMITS.get('first:'+id)&&!await e.LIMITS.get('sub:'+id))return json({error:'Пользователь не найден'},404);
   const n=Number(b.count);if(['quota','gift'].includes(b.operation)&&(!Number.isInteger(n)||n<1||n>(b.operation==='quota'?150:365)))return json({error:'Некорректное количество'},400);
   const token=randomUUID();await e.LIMITS.put('web-confirm:'+token,JSON.stringify({actor,id,op:b.operation,n}),{expirationTtl:300});return json({token});
@@ -33,6 +34,14 @@ export async function adminWeb(e,actor,b){
   if(a.op==='chat'||a.op==='intro'){if(!await resetChat(e,a.id,a.op==='intro'))return json({error:'Нет синхронизированных данных'},409);result='Диалог сброшен';}
   else if(a.op==='quota'){const k=`${a.id}:${month()}`;const n=e.LIMITS.transaction(tx=>{const used=Number(tx.get(k))||0,r=Math.min(used,a.n);tx.put(k,String(used-r));return r});result=`Восстановлено: ${n}`;}
   else if(a.op==='gift'){await e.LIMITS.update('sub:'+a.id,raw=>{const old=parse(raw);return JSON.stringify({...old,gift:true,until:Math.max(Date.now(),old?.until||0)+a.n*86400000})});result='PLUS продлён';}
+  else if(a.op==='recover'){
+   if(await e.LIMITS.get('erased:'+a.id))return json({error:'Аккаунт удалён'},409);
+   const k='u:'+a.id, snapshots=(await keys(e,'recovery:'+a.id+':')).sort().reverse();
+   const previous=parse(await e.LIMITS.get(snapshots[0]||'missing'));
+   if(!previous||!validState(parse(previous.data)))return json({error:'Нет сохранённой копии'},404);
+   e.LIMITS.transaction(tx=>{const current=parse(tx.get(k));if(current)tx.put('recovery:'+a.id+':'+current.rev,JSON.stringify(current),30*86400);tx.put(k,JSON.stringify({rev:Math.max(Date.now(),(current?.rev||0)+1),data:previous.data}));});result='Предыдущая версия прогресса восстановлена';
+  }
+  else if(a.op==='revoke'){const changed=e.LIMITS.transaction(tx=>{const old=parse(tx.get('sub:'+a.id));if(!old||old.until<=Date.now())return false;tx.put('sub:'+a.id,JSON.stringify({...old,until:0,revokedAt:Date.now()}));return true});result=changed?'PLUS отозван (без возврата Stars)':'Активного PLUS нет';}
   await e.LIMITS.put('web-audit:'+randomUUID(),JSON.stringify({actor,id:a.id,operation:a.op,result,at:Date.now()}),{expirationTtl:90*86400});await e.LIMITS.flush?.();return json({result});
  }
  return json({error:'Неизвестное действие'},400);

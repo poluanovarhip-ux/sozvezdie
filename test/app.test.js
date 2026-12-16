@@ -225,3 +225,16 @@ test('V10 PIN, session, bound confirmation, replay, kill switch',async()=>{
 test('V10 state validation and deletion tombstone',async()=>{const env=mkEnv();const initData=sign(8);assert.equal((await post(env,'/api/state',{initData,rev:0,data:'{"done":{},"tasks":{}}'})).status,400);assert.equal((await post(env,'/api/erase',{initData,confirm:true})).status,200);assert.equal((await post(env,'/api/state',{initData,rev:0,data:'{"done":{}}'})).status,410);});
 
 test('bot admin unlock requires web PIN and logout revokes access',async()=>{mockFetch();const env=mkEnv();const call=(action,extra)=>post(env,'/api/admin-web',{initData:sign(1),action,...extra});const cmd=()=>handleUpdate(env,{message:{chat:{id:1,type:'private'},from:{id:1},text:'/grant 9 30'}});await cmd();assert.equal(await env.LIMITS.get('sub:9'),null);const login=await call('login',{pin:'test-pin-123'});const {token}=await login.json();await cmd();assert.ok(await env.LIMITS.get('sub:9'));await call('logout',{session:token});assert.equal(await env.LIMITS.get('bot-admin:1'),null);});
+
+test('web admin revoke PLUS preserves payment and credits, requires authorization and one-time confirmation',async()=>{
+ const env=mkEnv();const call=(id,action,extra={})=>post(env,'/api/admin-web',{initData:sign(id),action,...extra});
+ const session=(await (await call(1,'login',{pin:'test-pin-123'})).json()).token;
+ await env.LIMITS.put('sub:7',JSON.stringify({until:Date.now()+86400000,charge:'abc',recurring:true}));await env.LIMITS.put('pay:abc',JSON.stringify({uid:'7',amount:300}));await env.LIMITS.put('credits:7','12');
+ assert.equal((await call(7,'prepare',{session,id:'7',operation:'revoke'})).status,403);
+ const p=await (await call(1,'prepare',{session,id:'7',operation:'revoke'})).json();assert.ok(p.token);
+ assert.equal((await call(1,'execute',{session,token:p.token})).status,200);
+ const sub=JSON.parse(await env.LIMITS.get('sub:7'));assert.equal(sub.until,0);assert.equal(sub.charge,'abc');assert.equal(await env.LIMITS.get('credits:7'),'12');assert.equal(JSON.parse(await env.LIMITS.get('pay:abc')).amount,300);
+ assert.equal((await call(1,'execute',{session,token:p.token})).status,409);
+ assert.equal((await (await call(1,'users',{session})).json()).rows[0].pro,false);
+});
+test('V10.5 protects progress and snapshots prior state',async()=>{const env=mkEnv();const initData=sign(77);const write=(rev,data)=>post(env,'/api/state',{initData,rev,data:JSON.stringify(data)});const a={done:{},tasks:[{id:1,title:'old'}]};const first=await (await write(0,a)).json();assert.equal((await write(first.rev,{done:{},tasks:[]})).status,409);const second=await write(first.rev,{done:{},tasks:[{id:2,title:'new'}]});assert.equal(second.status,200);assert.equal(JSON.parse(JSON.parse(await env.LIMITS.get('recovery:77:'+first.rev)).data).tasks[0].title,'old');assert.equal((await (await post(env,'/api/state',{initData,rev:0})).json()).owner,false);});
