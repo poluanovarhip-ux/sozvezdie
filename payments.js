@@ -1,3 +1,4 @@
+import { recordStart } from './notifications.js';
 import {audit} from './security.js';
 import { tariffs, redeem } from './admin-business.js';
 import { validId, resetChat, userPanel, confirmUserAction, consumeAction } from './admin-users.js';
@@ -226,6 +227,7 @@ export async function handleUpdate(env, u, publicUrl) {
   if (msg.successful_payment) return onPayment(env, msg);
   const [cmdRaw, ...args] = String(msg.text || '').trim().split(/\s+/);
   const cmd = cmdRaw.toLowerCase().split('@')[0];
+  if(cmd==='/start') recordStart(env,msg.from,args[0]);
   if(cmd==='/promo' && msg.chat.type==='private')return tg(env,'sendMessage',{chat_id:msg.chat.id,text:await redeem(env,String(msg.from.id),args[0])?'Промокод активирован. Запросы добавлены.':'Промокод недоступен.'});
   const reply = (text, extra) => tg(env, 'sendMessage', { chat_id: msg.chat.id, text, ...extra });
   const open = publicUrl && { reply_markup: { inline_keyboard: [[{ text: 'Открыть приложение', web_app: { url: publicUrl } }]] } };

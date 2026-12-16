@@ -1,3 +1,4 @@
+import { queueNotice } from './notifications.js';
 import { tg } from './telegram.js';
 export const parse = s => {try{return JSON.parse(s)}catch{return null}};
 export const month = () => new Date().toISOString().slice(0,7);
@@ -10,7 +11,16 @@ export function reserveMoney(tx,env,id,pro,factor=1){
  if(keys.some((k,i)=>(Number(tx.get(k))||0)+cost>limits[i]))return 'budget';
  keys.forEach(k=>tx.put(k,String((Number(tx.get(k))||0)+cost)));return null;
 }
-export function activity(env,id){const d=day();env.LIMITS.transaction(tx=>{if(!tx.get(`first:${id}`))tx.put(`first:${id}`,d);tx.put(`active:${d}:${id}`,'1',90*86400)});}
+export function activity(env,user){
+ const d=day(), id=user.id;
+ env.LIMITS.transaction(tx=>{
+  if(!tx.get('first:'+id)){
+   tx.put('first:'+id,d);
+   if(!tx.get('u:'+id)) queueNotice(tx,env,user,'registration');
+  }
+  tx.put('active:'+d+':'+id,'1',90*86400);
+ });
+}
 export async function dashboard(env){
  const list=async p=>(await env.LIMITS.list({prefix:p})).keys.map(x=>x.name);
  const first=await list('first:'), active=await list('active:'), now=Date.now(), d=day();

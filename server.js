@@ -1,3 +1,4 @@
+import { deliverNotice } from './notifications.js';
 import { tariffs } from './admin-business.js';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -33,7 +34,7 @@ const env = {
   FREE_GLOBAL_MONTH: e.FREE_GLOBAL_MONTH,
   PRO_GLOBAL_MONTH: e.PRO_GLOBAL_MONTH,
   ALLOWED_IDS: e.ALLOWED_IDS,
-  ADMIN_ID: e.ADMIN_ID, ADMIN_PIN:e.ADMIN_PIN,
+  ADMIN_ID: e.ADMIN_ID, LEAD_ADMIN_ID: e.LEAD_ADMIN_ID, ADMIN_PIN:e.ADMIN_PIN,
   SUPPORT_CONTACT: e.SUPPORT_CONTACT,
   LIMITS: store,
   ASSETS: {
@@ -150,6 +151,9 @@ async function startBot() {
       if (me.error_code === 401 || me.error_code === 404) return;
     } catch (err) { console.log('Нет связи с Telegram:', String(err.cause || err.message)); }
     await pause(10_000);
+  }
+  if (env.ADMIN_ID) {
+    setInterval(() => deliverNotice(env).catch(() => console.warn('Ошибка очереди уведомлений владельца')), 1500).unref();
   }
   // Если у бота раньше был webhook, он мешает получать сообщения.
   await tg(env, 'deleteWebhook').catch(() => {});

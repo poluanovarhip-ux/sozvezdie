@@ -121,7 +121,7 @@ export default {
     if(pathname==='/api/admin-web'){if(!String(env.ADMIN_ID||'').split(',').map(x=>x.trim()).includes(String(user.id))){await audit(env,String(user.id),'admin_denied');return fail(403);}const gate=await adminGate(env,String(user.id),body);if(gate)return gate;return adminWeb(env,String(user.id),body);}
     if(pathname==='/api/admin'){if(!String(env.ADMIN_ID||'').split(',').map(x=>x.trim()).includes(String(user.id)))return fail(403);return fail(403);}
     if(await env.LIMITS.get('blocked:'+user.id))return fail(403);
-    if(pathname==='/api/state'||pathname==='/api/sub')activity(env,user.id);
+    if(pathname==='/api/state'||pathname==='/api/sub')activity(env,user);
     // Подписка: состояние и ссылка на оплату звёздами.
     if (pathname === '/api/sub') {
       const st = await status(env, user.id);
@@ -146,6 +146,8 @@ export default {
       if (body.confirm !== true) return fail(400);
       // Платёжные записи остаются: они нужны для возвратов и учёта.
       await env.LIMITS.put(`erased:${user.id}`,String(Date.now()));
+      for(const type of ['lead','registration']) await env.LIMITS.delete('owner-event:'+user.id+':'+type);
+      await env.LIMITS.delete('lead:'+user.id);
       await env.LIMITS.delete(`u:${user.id}`);
       for(const k of (await env.LIMITS.list({prefix:'recovery:'+user.id+':'})).keys) await env.LIMITS.delete(k.name);
       await env.LIMITS.delete(`r:${user.id}`);

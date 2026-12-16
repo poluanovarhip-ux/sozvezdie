@@ -238,3 +238,71 @@ test('web admin revoke PLUS preserves payment and credits, requires authorizatio
  assert.equal((await (await call(1,'users',{session})).json()).rows[0].pro,false);
 });
 test('V10.5 protects progress and snapshots prior state',async()=>{const env=mkEnv();const initData=sign(77);const write=(rev,data)=>post(env,'/api/state',{initData,rev,data:JSON.stringify(data)});const a={done:{},tasks:[{id:1,title:'old'}]};const first=await (await write(0,a)).json();assert.equal((await write(first.rev,{done:{},tasks:[]})).status,409);const second=await write(first.rev,{done:{},tasks:[{id:2,title:'new'}]});assert.equal(second.status,200);assert.equal(JSON.parse(JSON.parse(await env.LIMITS.get('recovery:77:'+first.rev)).data).tasks[0].title,'old');assert.equal((await (await post(env,'/api/state',{initData,rev:0})).json()).owner,false);});
+
+import { deliverNotice } from '../notifications.js';
+const startBotUser = (env,id,text='/start instagram') => handleUpdate(env, {
+  message:{chat:{id,type:'private'},from:{id,username:'person_'+id},text}
+},'https://x');
+
+test('Первый /start и вход дают два уведомления даже при параллельных запросах',async()=>{
+  mockFetch();
+  const env=mkEnv({ADMIN_ID:'1, 2',LEAD_ADMIN_ID:'2'});
+  await Promise.all([startBotUser(env,801), startBotUser(env,801)]);
+  await Promise.all(['/api/state','/api/sub'].map(path=>post(env,path,{initData:sign(801)})));
+  await startBotUser(env,801);
+  await Promise.all([deliverNotice(env),deliverNotice(env)]);
+  await deliverNotice(env);
+  await deliverNotice(env);
+  const notices=calls.filter(x=>x.body.chat_id==='2');
+  assert.equal(notices.length,2);
+  assert.match(notices[0].body.text,/Новый лид.*@person_801.*instagram/s);
+  assert.match(notices[1].body.text,/регистрация.*801/s);
+  assert.equal(calls.filter(x=>x.body.chat_id===801).length,3);
+  assert.ok(await env.LIMITS.get('first:801'));
+});
+
+test('Прямой вход, старые пользователи, админ, блокировка и удаление',async()=>{
+  mockFetch();
+  const env=mkEnv();
+  await post(env,'/api/sub',{initData:sign(802)});
+  await startBotUser(env,802);
+  await startBotUser(env,1);
+  await post(env,'/api/sub',{initData:sign(1)});
+  await env.LIMITS.put('first:803','2025-01-01');
+  await startBotUser(env,803);
+  await post(env,'/api/state',{initData:sign(803)});
+  await env.LIMITS.put('blocked:804','1');
+  await startBotUser(env,804);
+  await startBotUser(env,805);
+  await post(env,'/api/erase',{initData:sign(805),confirm:true});
+  await deliverNotice(env);
+  await deliverNotice(env);
+  const notices=calls.filter(x=>x.body.chat_id==='1');
+  assert.equal(notices.length,1);
+  assert.match(notices[0].body.text,/регистрация.*802/s);
+  assert.equal((await env.LIMITS.list({prefix:'owner-event:'})).keys.length,0);
+});
+
+test('После перезапуска очередь сохраняется, при сбое повтор откладывается',async()=>{
+  mockFetch();
+  const path=dir(), env=mkEnv({LIMITS:createStore(path)});
+  await startBotUser(env,806);
+  env.LIMITS=createStore(path);
+  const key='owner-event:806:lead';
+  const send=globalThis.fetch;
+  try {
+    globalThis.fetch=async()=>{throw new Error('offline')};
+    await deliverNotice(env);
+  } finally {globalThis.fetch=send}
+  const job=JSON.parse(await env.LIMITS.get(key));
+  assert.ok(job.next>Date.now());
+  await deliverNotice(env);
+  assert.equal(calls.length,1);
+  await env.LIMITS.put(key,JSON.stringify({...job,next:0}));
+  await deliverNotice(env);
+  assert.equal(calls.length,2);
+  assert.equal(await env.LIMITS.get(key),null);
+  env.LIMITS=createStore(path);
+  await startBotUser(env,806);
+  assert.equal(await env.LIMITS.get(key),null);
+});
