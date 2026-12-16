@@ -1,5 +1,5 @@
 // Подписка за звёзды Telegram (XTR): счёт, проверка платежа, лимиты ИИ, команды владельца.
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { packages, reserveMoney, dashboard } from './business.js';
 import { tg } from './telegram.js';
 
@@ -27,7 +27,7 @@ export async function status(env, id) {
   const c = config(env), sub = await getSub(env, id);
   const used = Number(await env.LIMITS.get(`${id}:${today().slice(0,7)}`)) || 0;
   const limit = sub ? c.pro : c.free;
-  return { pro: Boolean(sub), until: sub?.until || 0, price: c.price, limit, left: Math.max(0, limit - used) + (Number(await env.LIMITS.get(`credits:${id}`))||0), packages };
+  return { pro: Boolean(sub), until: sub?.until || 0, price: c.price, admin: c.admins.includes(String(id)), limit, credits: Number(await env.LIMITS.get(`credits:${id}`))||0, left: Math.max(0, limit - used) + (Number(await env.LIMITS.get(`credits:${id}`))||0), packages };
 }
 
 // Занимает один запрос к ИИ. Возвращает null, если можно, иначе причину отказа.
@@ -97,10 +97,19 @@ async function onPayment(env, msg) {
   await tg(env, 'sendMessage', { chat_id: msg.chat.id, text: `Спасибо! Подписка «Созвездие Плюс» активна до ${fmt(until)}. Продление идёт автоматически, отменить можно в Telegram: Настройки → Звёзды → Подписки.` }).catch(() => {});
 }
 
-const HELP_ADMIN = '/stats — сводка\n/grant ID ДНИ — подарить подписку\n/refund ID_ПЛАТЕЖА — вернуть звёзды';
+const refundToken = charge => createHash('sha256').update(charge).digest('hex').slice(0,40);
+const refundButton = charge => ({text:'Вернуть звёзды',callback_data:'refund:'+refundToken(charge)});
+const HELP_ADMIN = '/stats — сводка\n/grant ID ДНИ — подарить подписку\n/refund ID_ПЛАТЕЖА — вернуть звёзды\n/payments — последние платежи и возвраты';
 
 async function adminCommand(env, msg, cmd, args) {
   const reply = text => tg(env, 'sendMessage', { chat_id: msg.chat.id, text });
+  if(cmd==='/payments'){
+    const keys=(await env.LIMITS.list({prefix:'pay:'})).keys;
+    const rows=(await Promise.all(keys.map(async k=>({charge:k.name.slice(4),rec:parse(await env.LIMITS.get(k.name))})))).filter(x=>x.rec).sort((a,b)=>b.rec.at-a.rec.at).slice(0,10);
+    if(!rows.length)return reply('Платежей пока нет.');
+    for(const {charge,rec} of rows)await tg(env,'sendMessage',{chat_id:msg.chat.id,text:`Пользователь: ${rec.uid}\nСумма: ${rec.amount} ⭐\nДата: ${fmt(rec.at)}\n${rec.refunded?'Возвращён':'Оплачен'}\nID:\n${charge}`,reply_markup:{inline_keyboard:[...(charge.length<=256?[[{text:'Копировать ID',copy_text:{text:charge}}]]:[]),...(!rec.refunded?[[refundButton(charge)]]:[])]}});
+    return;
+  }
   if(cmd==='/finance')return reply(JSON.stringify(await dashboard(env),null,2));
   if (cmd === '/stats') {
     const keys = async p => (await env.LIMITS.list({ prefix: p })).keys.map(k => k.name);
@@ -120,7 +129,7 @@ async function adminCommand(env, msg, cmd, args) {
     return reply(`Готово, подписка у ${id} до ${fmt(until)}.`);
   }
   if (cmd === '/refund') {
-    const charge = args[0] || '';
+    const charge = (args[0] || '').replace(/\.+$/, '');
     const rec = parse(await env.LIMITS.get(`pay:${charge}`));
     if (!rec) return reply('Платёж с таким ID не найден.');
     if (rec.refunded) return reply('Этот платёж уже возвращён.');
@@ -153,6 +162,23 @@ export async function handleUpdate(env, u, publicUrl) {
     await tg(env, 'answerPreCheckoutQuery', { pre_checkout_query_id: q.id, ok, ...(!ok && { error_message: 'Счёт не подходит. Открой оплату в приложении заново.' }) });
     return;
   }
+  if(u.callback_query){
+    const q=u.callback_query;
+    if(!c.admins.includes(String(q.from?.id))||q.message?.chat?.type!=='private'||String(q.message.chat.id)!==String(q.from.id))return tg(env,'answerCallbackQuery',{callback_query_id:q.id,text:'Нет доступа',show_alert:true});
+    const match=/^(refund|confirm|cancel):([a-f0-9]{40})$/.exec(q.data||'');
+    if(!match)return tg(env,'answerCallbackQuery',{callback_query_id:q.id,text:'Неизвестная команда'});
+    await tg(env,'answerCallbackQuery',{callback_query_id:q.id});
+    const key=(await env.LIMITS.list({prefix:'pay:'})).keys.find(k=>refundToken(k.name.slice(4))===match[2]);
+    if(!key)return;
+    const charge=key.name.slice(4), rec=parse(await env.LIMITS.get(key.name));
+    const edit=(text,buttons=[])=>tg(env,'editMessageText',{chat_id:q.message.chat.id,message_id:q.message.message_id,text,reply_markup:{inline_keyboard:buttons}});
+    if(!rec||rec.refunded)return edit('Платёж уже возвращён или не найден.');
+    if(match[1]==='cancel')return edit('Возврат отменён.',[[refundButton(charge)]]);
+    if(match[1]==='refund')return edit(`Вернуть ${rec.amount} ⭐ пользователю ${rec.uid}?`,[[{text:'Подтвердить возврат',callback_data:'confirm:'+match[2]},{text:'Отмена',callback_data:'cancel:'+match[2]}]]);
+    await adminCommand(env,{chat:q.message.chat},'/refund',[charge]);
+    const updated=parse(await env.LIMITS.get(key.name));
+    return edit(updated?.refunded?'Возврат выполнен.':'Возврат не подтверждён. Проверь ответ бота.',updated?.refunded?[]:[[refundButton(charge)]]);
+  }
   const msg = u.message;
   if (!msg || msg.chat?.type !== 'private') return;
   if (msg.successful_payment) return onPayment(env, msg);
@@ -162,12 +188,13 @@ export async function handleUpdate(env, u, publicUrl) {
   const open = publicUrl && { reply_markup: { inline_keyboard: [[{ text: 'Открыть приложение', web_app: { url: publicUrl } }]] } };
   const link = path => (publicUrl ? `${publicUrl}${path}` : '(нет адреса сервера)');
 
-  if (c.admins.includes(String(msg.from.id)) && ['/stats', '/grant', '/refund', '/admin','/finance'].includes(cmd)) return adminCommand(env, msg, cmd, args);
+  if (c.admins.includes(String(msg.from.id)) && ['/stats', '/grant', '/refund', '/admin','/finance','/payments'].includes(cmd)) return adminCommand(env, msg, cmd, args);
   if (cmd === '/terms') return reply(`Условия использования: ${link('/terms')}\nПодписка стоит ${c.price} ⭐ за 30 дней и продлевается автоматически.`);
   if (cmd === '/privacy') return reply(`Политика конфиденциальности: ${link('/privacy')}`);
   if (cmd === '/paysupport' || cmd === '/support') {
     const sub = parse(await env.LIMITS.get(`sub:${msg.from.id}`));
-    return reply(`Вопросы по оплате и возвраты: ${c.support || 'владелец сервиса ещё не указал контакт'}.\nНапиши, что случилось, и приложи ID платежа${sub?.charge ? `: ${sub.charge}` : ''}.`);
+    const charge=sub?.charge;
+    return reply(`Вопросы по оплате и возвраты: ${c.support || 'владелец сервиса ещё не указал контакт'}.\nНапиши, что случилось.${charge ? `\nID платежа:\n${charge}` : ''}`,charge&&charge.length<=256?{reply_markup:{inline_keyboard:[[{text:'Копировать ID платежа',copy_text:{text:charge}}]]}}:undefined);
   }
   return reply(publicUrl ? 'Привет! Это «Созвездие». Нажми кнопку ниже, познакомимся и соберём твой план.' : 'Бот работает, но у сервера пока нет домена. Сгенерируй его в Railway и сделай Redeploy.', open || undefined);
 }
