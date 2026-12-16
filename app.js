@@ -1,3 +1,4 @@
+import { aiPayload, readAI, aiBlocked, markAI, clearAI } from './ai.js';
 import { buildMessages, validMode, decode } from './prompts.js';
 // Логика мини-аппки: проверяет, что запрос пришёл из Telegram, шлёт напоминания и ходит к ИИ.
 import { timingSafeEqual } from 'node:crypto';
@@ -195,7 +196,9 @@ export default {
     const quota = await status(env, user.id);
     const {messages, force} = buildMessages(mode, turns, body.context, quota);
     // Лимиты: у бесплатных и подписчиков разные, плюс общий потолок на день.
-    const receipt = {};
+    const payload = aiPayload(env, messages, force, mode);
+    if (aiBlocked(env)) return Response.json({error:'ai_cooldown',quota:await status(env,user.id)},{status:503});
+    const receipt = {costFactor: Math.ceil(payload.max_tokens/1200)};
     const refusal = await takeQuota(env, user.id, receipt);
     if (refusal) return Response.json({error:refusal,quota:await status(env,user.id)}, {status:refusal==='free_limit'?402:429});
     let success=false, reason='upstream_error';
@@ -204,23 +207,22 @@ export default {
     try {
       const res = await fetch(env.AI_URL, {
         method:'POST', headers:{'content-type':'application/json',authorization:`Bearer ${env.API_KEY}`},
-        body:JSON.stringify({model:env.AI_MODEL,max_tokens:force?2200:1200,messages}),
+        body:JSON.stringify(payload),
         signal:AbortSignal.timeout(120000),
       });
       if(!res.ok){reason='upstream_http';console.log('AI HTTP',res.status,'ms='+ (Date.now()-started));throw Error(reason);}
       reason='invalid_json';
       const data=await res.json();
-      const choice=data.choices?.[0];
-      const content=choice?.message?.content;
-      const text=Array.isArray(content)?content.map(p=>typeof p?.text==='string'?p.text:'').join(''):typeof content==='string'?content:'';
-      const finish=['stop','length','content_filter','tool_calls'].includes(choice?.finish_reason)?choice.finish_reason:'unknown';
-      console.log('AI response',mode,'finish='+finish,'chars='+text.length,'ms='+(Date.now()-started));
-      if(!text.trim()){reason='empty_response';throw Error(reason);}
+      const {text,finish,usage}=readAI(data);
+      console.log('AI response',mode,'finish='+finish,'chars='+text.length,'ms='+(Date.now()-started),JSON.stringify(usage));
+      if(!text.trim()){reason=finish==='length'?'token_limit':'empty_response';markAI(env);throw Error(reason);}
+      reason='invalid_json';
       const result=decode(text,mode,force);
       const response=Response.json({text:JSON.stringify(result),quota:await status(env,user.id)});
-      success=true;return response;
+      clearAI(env);success=true;return response;
     } catch(e) {
       if(e?.name==='TimeoutError'||e?.name==='AbortError')reason='timeout';
+      if(reason==='invalid_json'||reason==='timeout'||reason==='upstream_http'||reason==='upstream_error')markAI(env);
       console.log('AI failure',mode,reason,e?.name||'Error',e?.message==='invalid mentor'?'invalid mentor':e?.message==='invalid JSON'?'invalid JSON':'');
     } finally {if(!success)restoreQuota(env,receipt);}
     return Response.json({error:reason,quota:await status(env,user.id)},{status:502});

@@ -230,7 +230,7 @@ async function ask(){
  }catch(e){
   if(['not_granted','sampling_disabled','not_declared','capability_disabled','capability_removed'].includes(e?.code)){sample=null;aiState='off'}
   else if(e?.code=='free_limit'){needPay=true;aiErr='';loadSub()}
-  else aiErr=e?.code=='rate_limited'?'Лимит запросов. Попробуй чуть позже.':e?.code=='budget'?'Достигнут денежный лимит ИИ. Обратись в поддержку.':e?.code=='timeout'?'ИИ не успел ответить. Запрос возвращён.':'Ответ не получился. При ошибке ИИ запрос возвращается.'}
+  else aiErr=e?.code=='rate_limited'?'Лимит запросов. Попробуй чуть позже.':e?.code=='budget'?'Достигнут денежный лимит ИИ. Обратись в поддержку.':e?.code=='ai_cooldown'?'ИИ временно приостановлен для защиты бюджета. Попробуй через 5 минут.':e?.code=='token_limit'?'ИИ исчерпал лимит генерации. Запрос возвращён. Не повторяй сразу.':e?.code=='timeout'?'ИИ не успел ответить. Запрос возвращён.':'Ответ не получился. При ошибке ИИ запрос возвращается.'}
  busy=false;render();
  document.getElementById('end')?.scrollIntoView({block:'nearest'})}
 function say(text){text=text.trim();if(!text||busy||!sample)return;st.chat.push({role:'user',content:text.slice(0,500)});save();ask()}

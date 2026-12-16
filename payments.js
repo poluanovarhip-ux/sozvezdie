@@ -40,7 +40,7 @@ export async function takeQuota(env, id, receipt = {}) {
     const credits=Number(tx.get(`credits:${id}`))||0;
     if (used >= limit && credits<=0) return sub ? 'pro_limit' : 'free_limit';
     if (total >= num(sub ? env.PRO_GLOBAL_MONTH : env.FREE_GLOBAL_MONTH, sub ? 1500 : 1000)) return 'global';
-    const money=reserveMoney(tx,env,id,Boolean(sub)); if(money)return money;
+    const money=reserveMoney(tx,env,id,Boolean(sub),receipt.costFactor||1); if(money)return money;
     Object.assign(receipt,{mine,credit:used>=limit,id});
     if(used>=limit)tx.put(`credits:${id}`,String(credits-1));else tx.put(mine, String(used+1)); tx.put(all, String(total+1));
     return null;

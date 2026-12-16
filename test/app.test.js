@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import app from '../app.js';
+import {clearAI} from '../ai.js';
 import { createStore } from '../store.js';
 import { handleUpdate } from '../payments.js';
 
@@ -139,7 +140,7 @@ test('параллельные запросы не превышают квоту
   const results = await Promise.all(Array.from({length:8},()=>post(env,'/api/mentor',{initData:sign(7),turns:[{role:'user',content:'hi'}]})));
   assert.equal(results.filter(r=>r.status===200).length,2);
 });
-test('money ceiling fails closed and persists',async()=>{mockFetch();const env=mkEnv({AI_MONTH_MICRO_BYN:100});const ask=()=>post(env,'/api/mentor',{initData:sign(88),turns:[{role:'user',content:'hi'}]});assert.equal((await ask()).status,200);assert.equal((await ask()).status,429);assert.equal(await env.LIMITS.get('money:'+new Date().toISOString().slice(0,7)),'100');});
+test('money ceiling fails closed and persists',async()=>{mockFetch();const env=mkEnv({AI_MONTH_MICRO_BYN:700});const ask=()=>post(env,'/api/mentor',{initData:sign(88),turns:[{role:'user',content:'hi'}]});assert.equal((await ask()).status,200);assert.equal((await ask()).status,429);assert.equal(await env.LIMITS.get('money:'+new Date().toISOString().slice(0,7)),'700');});
 test('admin endpoint protected',async()=>{mockFetch();const env=mkEnv();assert.equal((await post(env,'/api/admin',{initData:sign(7)})).status,403);assert.equal((await post(env,'/api/admin',{initData:sign(1)})).status,200);});
 test('package invoice credits only once',async()=>{mockFetch();const env=mkEnv();await post(env,'/api/sub',{initData:sign(7),action:'invoice',count:50});const inv=calls.find(c=>c.method==='createInvoiceLink').body;assert.equal(inv.subscription_period,undefined);await handleUpdate(env,pay(7,'pack',inv.payload));await handleUpdate(env,pay(7,'pack',inv.payload));assert.equal(await env.LIMITS.get('credits:7'),'50');});
 test('encrypted backup restores',async()=>{const s=createStore(dir(),'secret-key-for-tests');await s.put('k','value');const path=s.backup();const target=dir();writeFileSync(join(target,'data.json'),readFileSync(path));assert.equal(await createStore(target,'secret-key-for-tests').get('k'),'value');});
@@ -160,8 +161,8 @@ test('refund accepts trailing punctuation',async()=>{mockFetch();const env=mkEnv
 test('V5 failed provider and malformed JSON restore user quota but retain money',async()=>{
  const env=mkEnv();const ask=()=>post(env,'/api/mentor',{initData:sign(71),turns:[{role:'user',content:'hi'}]});
  globalThis.fetch=async()=>new Response('',{status:503});assert.equal((await ask()).status,502);
- globalThis.fetch=async()=>Response.json({choices:[{message:{content:'bad'}}]});const r=await ask();assert.equal(r.status,502);assert.equal((await r.json()).quota.left,2);
- assert.equal(await env.LIMITS.get('money:'+new Date().toISOString().slice(0,7)),'200');mockFetch();assert.equal((await ask()).status,200);
+ clearAI(env);globalThis.fetch=async()=>Response.json({choices:[{message:{content:'bad'}}]});const r=await ask();assert.equal(r.status,502);assert.equal((await r.json()).quota.left,2);
+ assert.equal(await env.LIMITS.get('money:'+new Date().toISOString().slice(0,7)),'1400');clearAI(env);mockFetch();assert.equal((await ask()).status,200);
 });
 test('V5 failed paid credit restored',async()=>{const env=mkEnv();const key='72:'+new Date().toISOString().slice(0,7);await env.LIMITS.put(key,'2');await env.LIMITS.put('credits:72','1');globalThis.fetch=async()=>{throw new Error('network')};const r=await post(env,'/api/mentor',{initData:sign(72),turns:[{role:'user',content:'hi'}]});assert.equal(r.status,502);assert.equal(await env.LIMITS.get('credits:72'),'1');});
 
@@ -173,6 +174,7 @@ test('V7 five sequential turns with V3-compatible alternating roles',async()=>{
 });
 test('V7 empty provider response restores quota; content parts accepted',async()=>{
  const env=mkEnv({FREE_LIMIT:'5'});const ask=()=>post(env,'/api/mentor',{initData:sign(1234),turns:[{role:'assistant',content:'Привет'},{role:'user',content:'Хочу план'}]});
- globalThis.fetch=async()=>Response.json({choices:[{finish_reason:'length',message:{content:''}}]});let r=await ask();assert.equal(r.status,502);let a=await r.json();assert.equal(a.error,'empty_response');assert.equal(a.quota.left,5);
+ globalThis.fetch=async()=>Response.json({choices:[{finish_reason:'length',message:{content:''}}]});let r=await ask();assert.equal(r.status,502);let a=await r.json();assert.equal(a.error,'token_limit');assert.equal(a.quota.left,5);
+ assert.equal((await ask()).status,503);clearAI(env);
  globalThis.fetch=async()=>Response.json({choices:[{finish_reason:'stop',message:{content:[{type:'text',text:'Расскажи, сколько времени есть.'}]}}]});r=await ask();assert.equal(r.status,200);assert.equal((await r.json()).quota.left,4);
 });
