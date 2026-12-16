@@ -1,3 +1,5 @@
+import { recordAI } from './admin-business.js';
+import { adminWeb } from './admin-web.js';
 import { aiPayload, readAI, aiBlocked, markAI, clearAI } from './ai.js';
 import { buildMessages, validMode, decode } from './prompts.js';
 // Логика мини-аппки: проверяет, что запрос пришёл из Telegram, шлёт напоминания и ходит к ИИ.
@@ -42,7 +44,7 @@ function limited(id, name, max, windowMs = 60_000) {
   if (hits.size > 5000) for (const [key, v] of hits) if (!v.length || now - v[v.length - 1] > 3_600_000) hits.delete(key);
   return over;
 }
-const LIMITS_PER_MIN = { '/api/admin': 5, '/api/state': 60, '/api/mentor': 20, '/api/sub': 20, '/api/sync': 30, '/api/test': 5, '/api/export': 3, '/api/erase': 3 };
+const LIMITS_PER_MIN = { '/api/admin': 5, '/api/admin-web': 60, '/api/state': 60, '/api/mentor': 20, '/api/sub': 20, '/api/sync': 30, '/api/test': 5, '/api/export': 3, '/api/erase': 3 };
 
 const localNow = (tz, now) => {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -115,6 +117,7 @@ export default {
     if (!env.LIMITS) return fail(500);
     if (limited(user.id, pathname, LIMITS_PER_MIN[pathname], pathname === '/api/export' || pathname === '/api/erase' ? 3_600_000 : 60_000)) return fail(429);
 
+    if(pathname==='/api/admin-web'){if(!String(env.ADMIN_ID||'').split(',').map(x=>x.trim()).includes(String(user.id)))return fail(403);return adminWeb(env,String(user.id),body);}
     if(pathname==='/api/admin'){if(!String(env.ADMIN_ID||'').split(',').map(x=>x.trim()).includes(String(user.id)))return fail(403);return Response.json(await dashboard(env));}
     if(pathname==='/api/state'||pathname==='/api/sub')activity(env,user.id);
     // Подписка: состояние и ссылка на оплату звёздами.
@@ -201,7 +204,7 @@ export default {
     const receipt = {costFactor: Math.ceil(payload.max_tokens/1200)};
     const refusal = await takeQuota(env, user.id, receipt);
     if (refusal) return Response.json({error:refusal,quota:await status(env,user.id)}, {status:refusal==='free_limit'?402:429});
-    let success=false, reason='upstream_error';
+    let success=false, reason='upstream_error', telemetry={};
     const started=Date.now();
     console.log('AI start',mode,'roles='+messages.map(m=>m.role).join(','),'force='+force);
     try {
@@ -213,7 +216,7 @@ export default {
       if(!res.ok){reason='upstream_http';console.log('AI HTTP',res.status,'ms='+ (Date.now()-started));throw Error(reason);}
       reason='invalid_json';
       const data=await res.json();
-      const {text,finish,usage}=readAI(data);
+      const {text,finish,usage}=readAI(data); telemetry={finish,usage};
       console.log('AI response',mode,'finish='+finish,'chars='+text.length,'ms='+(Date.now()-started),JSON.stringify(usage));
       if(!text.trim()){reason=finish==='length'?'token_limit':'empty_response';markAI(env);throw Error(reason);}
       reason='invalid_json';
@@ -224,7 +227,7 @@ export default {
       if(e?.name==='TimeoutError'||e?.name==='AbortError')reason='timeout';
       if(reason==='invalid_json'||reason==='timeout'||reason==='upstream_http'||reason==='upstream_error')markAI(env);
       console.log('AI failure',mode,reason,e?.name||'Error',e?.message==='invalid mentor'?'invalid mentor':e?.message==='invalid JSON'?'invalid JSON':'');
-    } finally {if(!success)restoreQuota(env,receipt);}
+    } finally {if(!success)restoreQuota(env,receipt); await recordAI(env,{mode,success,reason:success?null:reason,ms:Date.now()-started,...telemetry});}
     return Response.json({error:reason,quota:await status(env,user.id)},{status:502});
   },
 };

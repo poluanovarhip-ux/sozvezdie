@@ -178,3 +178,31 @@ test('V7 empty provider response restores quota; content parts accepted',async()
  assert.equal((await ask()).status,503);clearAI(env);
  globalThis.fetch=async()=>Response.json({choices:[{finish_reason:'stop',message:{content:[{type:'text',text:'Расскажи, сколько времени есть.'}]}}]});r=await ask();assert.equal(r.status,200);assert.equal((await r.json()).quota.left,4);
 });
+
+test('V8.1 admin reset: confirmation, permissions, stale device, preserved data', async()=>{
+ mockFetch();const env=mkEnv();const initData=sign(77);
+ const original={tasks:[{id:1,title:'Task'}],done:{},goals:[{goal:'Goal'}],fin:{ops:[{id:2}]},chat:[{role:'user',content:'hi'}],plan:{goal:'draft'},introDone:1,about:'profile'};
+ const saved=await (await post(env,'/api/state',{initData,data:JSON.stringify(original),rev:0})).json();
+ const command=(id,text)=>handleUpdate(env,{message:{from:{id},chat:{id,type:'private'},text}});
+ await command(77,'/resetchat 77');assert.equal(JSON.parse(JSON.parse(await env.LIMITS.get('u:77')).data).chat.length,1);
+ await command(1,'/resetchat 77');const button=calls.at(-1).body.reply_markup.inline_keyboard[0][0].callback_data;
+ const click=(id,data)=>handleUpdate(env,{callback_query:{id:'q',from:{id},message:{chat:{id,type:'private'},message_id:1},data}});
+ await click(77,button);assert.equal(JSON.parse(JSON.parse(await env.LIMITS.get('u:77')).data).chat.length,1);
+ await click(1,button);const after=JSON.parse(await env.LIMITS.get('u:77'));const state=JSON.parse(after.data);
+ assert.deepEqual(state.chat,[]);assert.equal(state.plan,null);assert.equal(state.about,'profile');assert.deepEqual(state.tasks,original.tasks);assert.deepEqual(state.fin,original.fin);
+ assert.equal((await post(env,'/api/state',{initData,data:JSON.stringify(original),rev:saved.rev})).status,409);
+ await click(1,button);assert.equal(JSON.parse(await env.LIMITS.get('u:77')).rev,after.rev);
+ await command(1,'/resetintro 77');await click(1,calls.at(-1).body.reply_markup.inline_keyboard[0][0].callback_data);
+ const intro=JSON.parse(JSON.parse(await env.LIMITS.get('u:77')).data);assert.equal(intro.introDone,0);assert.equal(intro.about,'');assert.deepEqual(intro.goals,original.goals);
+});
+
+test('web admin: authorization, user listing, one-time quota restoration',async()=>{
+ const env=mkEnv();const call=(id,action,extra={})=>post(env,'/api/admin-web',{initData:sign(id),action,...extra});
+ await env.LIMITS.put('first:7','2026-12-01');const k='7:'+new Date().toISOString().slice(0,7);await env.LIMITS.put(k,'2');
+ assert.equal((await call(7,'users')).status,403);
+ assert.equal((await (await call(1,'users')).json()).rows[0].id,'7');
+ const p=await (await call(1,'prepare',{id:'7',operation:'quota',count:1})).json();assert.ok(p.token);
+ assert.equal((await call(1,'execute',{token:p.token})).status,200);assert.equal(await env.LIMITS.get(k),'1');
+ assert.equal((await call(1,'execute',{token:p.token})).status,409);
+ assert.equal((await (await call(1,'audit')).json()).rows.length,1);
+});

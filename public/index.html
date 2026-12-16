@@ -309,6 +309,10 @@ const queue=f=>chain=chain.then(f).catch(()=>{syncMsg='Нет связи с се
 const working=()=>busy||dayBusy||impBusy||!!imp;
 function redraw(){const a=document.activeElement;if(a&&/INPUT|SELECT/.test(a.tagName)&&a.type!='checkbox'){needRender=true;return}needRender=false;render()}
 function adopt(x){
+ const reset=x.chatReset&&x.chatReset!==st.chatReset;
+ const introReset=x.introReset&&x.introReset!==st.introReset;
+ if(reset){aiErr='';introMore=false;introGo=false;skip=[];}
+ if(introReset)tab='intro';
  st=x;st.chat=st.chat||[];st.planned=st.planned||{};st.done=st.done||{};st.tasks=st.tasks||[];keep();
  syncSpheres();timer=null;skip=[];if(tab=='intro'&&st.introDone)tab='today';redraw()}
 function merge(server,local){
@@ -333,7 +337,7 @@ async function doPull(){
  const r=await call({rev:syncRev});
  if(r.data){
   const server=JSON.parse(r.data);
-  if(!syncRev&&!hasData(server)){syncReady=true;syncRev=r.rev;await doPush();return}
+  if(!syncRev&&!hasData(server)&&!server.chatReset){syncReady=true;syncRev=r.rev;await doPush();return}
   if(working())return;
   if(!syncRev){try{if(hasData(st))localStorage.setItem('szv1_backup',JSON.stringify(st))}catch(e){}dirty=false;lastData=r.data;syncRev=r.rev;adopt(server)}
   else if(dirty){syncRev=r.rev;adopt(merge(server,st))}
@@ -604,7 +608,7 @@ me(){
  return`<h1>Профиль</h1>
  <section class="card hero"><span class="cap">Уровень ${lvl()} · ${total()} XP</span><h2>${esc(st.name||'Твой профиль')}</h2>${st.about?`<span class="mute">${esc(st.about)}</span>`:'<button data-intro class="pri">Познакомиться с наставником</button>'}<label for="name" class="mute">Как тебя зовут</label><input id="name" value="${esc(st.name)}" maxlength="30"></section>
  <div class="stats">${profile().map(([l,v])=>`<div class="card"><span class="mute">${l}</span><b class="num">${esc(v)}</b></div>`).join('')}</div>
- ${subCard()}${sub?.admin?`<button data-admin>Финансовая сводка владельца</button><pre id="admin-report" style="white-space:pre-wrap"></pre>`:''}${sub?.packages?`<section class="card"><h2>Дополнительные запросы</h2>${sub.packages.map(p=>`<button data-pack="${p.count}" ${subBusy?'disabled':''}>${p.count} запросов · ${p.price} ⭐</button>`).join('')}</section>`:''}
+ ${subCard()}${sub?.admin?`<button data-admin>Панель администратора</button><pre id="admin-report" style="white-space:pre-wrap"></pre>`:''}${sub?.packages?`<section class="card"><h2>Дополнительные запросы</h2>${sub.packages.map(p=>`<button data-pack="${p.count}" ${subBusy?'disabled':''}>${p.count} запросов · ${p.price} ⭐</button>`).join('')}</section>`:''}
  ${remind()}
  <details class="card" ${flash?'open':''}><summary class="mute">Дополнительные настройки</summary><div class="extra"><button data-intro>Пройти знакомство заново</button><button data-reset="1">${flash=='1'?'Заменить мои данные на демо? Нажми ещё раз':'Демо-данные'}</button><button data-reset="0" style="color:var(--body)">${flash=='0'?'Точно стереть всё? Нажми ещё раз':'Стереть все данные'}</button>${tg?.initData?`<button data-export>Прислать мои данные в чат</button><button data-erase style="color:var(--body)">${delSure?'Точно удалить аккаунт и все данные? Нажми ещё раз':'Удалить аккаунт и данные'}</button><span class="mute" role="status">${esc(delMsg)}</span><span class="mute"><button class="lnk" data-link="/terms">Условия</button> · <button class="lnk" data-link="/privacy">Конфиденциальность</button></span>`:''}<span class="mute">${cloudOn?syncMsg||'Данные синхронизируются между твоими устройствами через сервер приложения.':'Данные хранятся только на этом устройстве.'}</span></div></details>`}};
 const clock=()=>{const s=Math.max(0,Math.round((timer.end-Date.now())/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -623,7 +627,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(d.z){zoom=+d.z?Math.max(.6,Math.min(1.8,zoom+d.z*.2)):1;if(!+d.z){rot=.6;tilt=.45}draw();return}
  else if('spin' in d)spin=!spin;
  else if(d.reset){if(flash!=d.reset)flash=d.reset;else{const n=st.name;st=fresh(d.reset=='1');st.name=d.reset=='1'?n:'';flash='';timer=null;syncSpheres();introGo=false;if(needIntro())tab='intro'}}
- else if('admin' in d){api('/api/admin',{}).then(async r=>{const el=document.getElementById('admin-report');if(el)el.textContent=r.ok?JSON.stringify(await r.json(),null,2):'Нет доступа';});return}
+ else if('admin' in d){location.href='/admin';return}
  else if('pack' in d){buy(Number(d.pack));return}
  else if('buy' in d){buy();return}
  else if(d.link){try{tg.openLink(location.origin+d.link)}catch(e){window.open(d.link,'_blank')}return}
