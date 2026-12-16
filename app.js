@@ -1,5 +1,6 @@
 // Логика мини-аппки: проверяет, что запрос пришёл из Telegram, шлёт напоминания и ходит к ИИ.
 import { timingSafeEqual } from 'node:crypto';
+import { activity, dashboard } from './business.js';
 import { status, takeQuota, createInvoice } from './payments.js';
 
 const enc = new TextEncoder();
@@ -10,6 +11,9 @@ const hmac = async (key, data) => {
 
 export async function checkUser(initData, botToken) {
   const p = new URLSearchParams(initData);
+  if (!botToken || new Set(p.keys()).size !== [...p.keys()].length) return null;
+  const age = Date.now()/1000 - Number(p.get('auth_date'));
+  if (!p.get('auth_date') || !Number.isFinite(age) || age < -60 || age > 86400) return null;
   const hash = p.get('hash');
   p.delete('hash');
   const check = [...p].map(([k, v]) => `${k}=${v}`).sort().join('\n');
@@ -36,7 +40,7 @@ function limited(id, name, max, windowMs = 60_000) {
   if (hits.size > 5000) for (const [key, v] of hits) if (!v.length || now - v[v.length - 1] > 3_600_000) hits.delete(key);
   return over;
 }
-const LIMITS_PER_MIN = { '/api/state': 60, '/api/mentor': 20, '/api/sub': 20, '/api/sync': 30, '/api/test': 5, '/api/export': 3, '/api/erase': 3 };
+const LIMITS_PER_MIN = { '/api/admin': 5, '/api/state': 60, '/api/mentor': 20, '/api/sub': 20, '/api/sync': 30, '/api/test': 5, '/api/export': 3, '/api/erase': 3 };
 
 const localNow = (tz, now) => {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -100,6 +104,7 @@ export default {
     if (request.method !== 'POST') return fail(405);
     let body;
     try { body = await request.json(); } catch { return fail(400); }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400);
     const user = await checkUser(String(body.initData || ''), env.BOT_TOKEN);
     if (!user) return fail(401);
     // Необязательный белый список: ALLOWED_IDS=123,456
@@ -108,12 +113,14 @@ export default {
     if (!env.LIMITS) return fail(500);
     if (limited(user.id, pathname, LIMITS_PER_MIN[pathname], pathname === '/api/export' || pathname === '/api/erase' ? 3_600_000 : 60_000)) return fail(429);
 
+    if(pathname==='/api/admin'){if(!String(env.ADMIN_ID||'').split(',').map(x=>x.trim()).includes(String(user.id)))return fail(403);return Response.json(await dashboard(env));}
+    if(pathname==='/api/state'||pathname==='/api/sub')activity(env,user.id);
     // Подписка: состояние и ссылка на оплату звёздами.
     if (pathname === '/api/sub') {
       const st = await status(env, user.id);
       if (body.action !== 'invoice') return Response.json(st);
-      if (st.pro) return Response.json({ ...st, error: 'already' }, { status: 409 }); // чтобы не оплатили дважды
-      const link = await createInvoice(env, user);
+      if (st.pro && body.count===undefined) return Response.json({ ...st, error: 'already' }, { status: 409 }); // чтобы не оплатили дважды
+      const link = await createInvoice(env, user, body.count);
       return link ? Response.json({ ...st, link }) : fail(502);
     }
 
@@ -190,11 +197,11 @@ export default {
       res = await fetch(env.AI_URL, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${env.API_KEY}` },
-        body: JSON.stringify({ model: env.AI_MODEL, messages: turns.map(({ role, content }) => ({ role, content })) }),
+        body: JSON.stringify({ model: env.AI_MODEL, max_tokens: 1200, messages: turns.map(({ role, content }) => ({ role, content })) }),
         signal: AbortSignal.timeout(120000),
       });
     } catch (e) { console.log('AI недоступен:', String(e)); return fail(502); }
-    if (!res.ok) { console.log('AI ответил', res.status, (await res.text()).slice(0, 300)); return fail(502); }
+    if (!res.ok) { console.log('AI ответил', res.status, 'upstream error'); return fail(502); }
     const data = await res.json();
     // Некоторые модели присылают рассуждения в <think>…</think>, они мешают разбору ответа.
     const text = String(data.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '');

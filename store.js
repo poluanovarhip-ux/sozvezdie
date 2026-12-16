@@ -1,6 +1,6 @@
 // Хранилище в одном файле. Данные шифруются AES-256-GCM, ключ берётся из ENCRYPTION_KEY.
 // Рассчитано на один экземпляр сервера.
-import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
 
@@ -43,9 +43,9 @@ export function createStore(dir, secret = '') {
   const flush = () => {
     clearTimeout(timer); timer = null;
     if (!dirty) return;
-    dirty = false;
     writeFileSync(file + '.tmp', serialize(), { mode: 0o600 });
     renameSync(file + '.tmp', file);
+    dirty = false;
   };
   const save = () => { dirty = true; timer ||= setTimeout(flush, 300); };
   const alive = k => data[k] && (!data[k].exp || data[k].exp > Date.now());
@@ -53,6 +53,21 @@ export function createStore(dir, secret = '') {
   setInterval(() => { sweep(); save(); }, 3_600_000).unref();
 
   return {
+    transaction(fn) {
+      const previous = data;
+      data = { ...data };
+      const tx = { get: k => alive(k) ? data[k].v : null, put: (k,v) => { data[k] = {v, exp:0}; } };
+      try { const result = fn(tx); dirty = true; flush(); return result; }
+      catch (err) { data = previous; dirty = true; throw err; }
+    },
+    backup() {
+      if(!key)throw new Error('Encryption required');
+      const folder=join(dir,'backups');mkdirSync(folder,{recursive:true,mode:0o700});
+      const name=new Date().toISOString().replace(/[:.]/g,'-')+'.szv';
+      const target=join(folder,name);writeFileSync(target+'.tmp',serialize(),{mode:0o600});renameSync(target+'.tmp',target);
+      for(const old of readdirSync(folder).filter(x=>x.endsWith('.szv')).sort().slice(0,-7))unlinkSync(join(folder,old));
+      return target;
+    },
     encrypted: Boolean(key),
     flush,
     async get(k) { return alive(k) ? data[k].v : null; },
