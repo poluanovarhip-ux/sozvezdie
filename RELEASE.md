@@ -12,3 +12,6 @@ AI_RESERVE_MICRO_BYN — подтверждённая верхняя стоим�
 - `/paysupport`: ID на отдельной строке и кнопка копирования; `/refund` принимает случайную конечную точку.
 - В Mini App финансовая кнопка скрыта для обычных пользователей; остаток подписки и пакетов разделён.
 - 14 локальных тестов пройдены. Новые кнопки требуют проверки в реальном Telegram. Сложные возвраты и отмена автопродления остаются ограничениями V2. Цена и переменные Railway не изменены.
+
+## Pilot V4 — AI
+Server prompts in prompts.js, four explicit modes, bounded context, JSON validation, free plan required when two requests remain or fourth user turn, authoritative quota display, 45-second upstream timeout. Existing quotas and payment settings unchanged. No automatic retry (avoids extra API costs). Invalid or failed responses still consume reserved quota; plan generation is not guaranteed if provider fails. Live AIAI compatibility, response quality and latency require staging tests. Deploy frontend and backend together. No new environment variables.

@@ -25,7 +25,7 @@ const mockFetch = () => {
   calls = [];
   globalThis.fetch = async (url, o) => {
     const u = String(url);
-    if (u.startsWith('https://ai.test')) return Response.json({ choices: [{ message: { content: '<think>{x}</think>{"message":"ok"}' } }] });
+    if (u.startsWith('https://ai.test')) { const forced=JSON.parse(o.body).messages[0].content.includes('Сейчас обязательно'); return Response.json({choices:[{message:{content:JSON.stringify(forced?{message:'ok',plan:{goal:'Цель',stages:[{title:'Этап'}],tasks:[{title:'Действие',min:15}]}}:{message:'ok'})}}]}); }
     calls.push({ method: u.split('/').pop(), body: o?.body instanceof FormData ? 'form' : JSON.parse(o?.body || '{}') });
     if (u.endsWith('createInvoiceLink')) return Response.json({ ok: true, result: 'https://t.me/$inv' });
     return Response.json({ ok: true, result: true });
@@ -40,7 +40,7 @@ test('ИИ: подпись, формат запроса, лимит беспла
   const ask = d => post(env, '/api/mentor', { initData: d, turns: [{ role: 'user', content: 'hi' }] });
   const ok = await ask(id);
   assert.equal(ok.status, 200);
-  assert.equal((await ok.json()).text, '{"message":"ok"}');
+  assert.equal(JSON.parse((await ok.json()).text).message, 'ok');
   assert.equal((await ask(sign(7))).status, 200);
   assert.equal((await ask(id)).status, 402);                 // бесплатный лимит
   assert.equal((await ask(id + 'x')).status, 401);           // подделка

@@ -1,3 +1,4 @@
+import { buildMessages, validMode, decode } from './prompts.js';
 // Логика мини-аппки: проверяет, что запрос пришёл из Telegram, шлёт напоминания и ходит к ИИ.
 import { timingSafeEqual } from 'node:crypto';
 import { activity, dashboard } from './business.js';
@@ -185,9 +186,14 @@ export default {
     }
 
     const turns = body.turns;
+    const mode = body.mode || 'mentor';
+    if (!validMode(mode)) return fail(400);
     if (!Array.isArray(turns) || turns.length > 20 || JSON.stringify(turns).length > 30000 ||
         !turns.every(t => ['user', 'assistant'].includes(t?.role) && typeof t.content === 'string')) return fail(400);
 
+    if (mode !== 'mentor' && (turns.length !== 1 || turns[0].content.length > 6000)) return fail(400);
+    const quota = await status(env, user.id);
+    const {messages, force} = buildMessages(mode, turns, body.context, quota);
     // Лимиты: у бесплатных и подписчиков разные, плюс общий потолок на день.
     const refusal = await takeQuota(env, user.id);
     if (refusal) return fail(refusal === 'free_limit' ? 402 : 429);
@@ -197,14 +203,15 @@ export default {
       res = await fetch(env.AI_URL, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${env.API_KEY}` },
-        body: JSON.stringify({ model: env.AI_MODEL, max_tokens: 1200, messages: turns.map(({ role, content }) => ({ role, content })) }),
-        signal: AbortSignal.timeout(120000),
+        body: JSON.stringify({ model: env.AI_MODEL, max_tokens: 1200, messages }),
+        signal: AbortSignal.timeout(45000),
       });
     } catch (e) { console.log('AI недоступен:', String(e)); return fail(502); }
     if (!res.ok) { console.log('AI ответил', res.status, 'upstream error'); return fail(502); }
-    const data = await res.json();
-    // Некоторые модели присылают рассуждения в <think>…</think>, они мешают разбору ответа.
-    const text = String(data.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '');
-    return Response.json({ text });
+    try {
+      const data = await res.json();
+      const result = decode(data.choices?.[0]?.message?.content, mode, force);
+      return Response.json({ text: JSON.stringify(result), quota: await status(env, user.id) });
+    } catch { return fail(502); }
   },
 };
