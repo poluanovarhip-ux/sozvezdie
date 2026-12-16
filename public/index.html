@@ -326,7 +326,7 @@ let syncReady=false,syncRev=0,dirty=false,lastData='',pushT,chain=Promise.resolv
 try{syncRev=+localStorage.getItem(storageKey+'_rev')||0;dirty=!!localStorage.getItem(storageKey+'_dirty')}catch(e){}
 const mark_=()=>{try{localStorage.setItem(storageKey+'_rev',syncRev);dirty?localStorage.setItem(storageKey+'_dirty','1'):localStorage.removeItem(storageKey+'_dirty')}catch(e){}};
 const keep=()=>{try{localStorage.setItem(storageKey,JSON.stringify(st))}catch(e){}};
-const hasData=x=>!!(x&&(x.introDone||x.tasks?.length||x.goals?.length||x.fin?.ops?.length||x.fin?.goals?.length||Object.values(x.done||{}).some(l=>l.length)));
+const hasData=x=>!!(x&&(x.introDone||x.about||x.chat?.length||x.tasks?.length||x.goals?.length||x.fin?.ops?.length||x.fin?.goals?.length||Object.values(x.done||{}).some(l=>l.length)));
 const queue=f=>chain=chain.then(f).catch(()=>{syncMsg='Нет связи с сервером, изменения отправятся позже.'});
 const working=()=>busy||dayBusy||impBusy||!!imp;
 function redraw(){const a=document.activeElement;if(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)&&a.type!='checkbox'){needRender=true;return}needRender=false;render()}
@@ -352,15 +352,29 @@ async function doPush(again){
  if(!syncReady||(!syncRev&&!hasData(st)))return;
  const data=JSON.stringify(st);if(data==lastData){dirty=false;mark_();return}
  const r=await call({rev:syncRev,data});
+ if(r.conflict&&!r.data){syncMsg='Сохранение остановлено: требуется восстановление данных.';syncReady=false;return}
  if(r.conflict){syncRev=r.rev;adopt(merge(JSON.parse(r.data),st));mark_();if(!again)await doPush(true);return}
  syncRev=r.rev;lastData=data;dirty=JSON.stringify(st)!=data;syncMsg='';mark_()}
 async function doPull(){
  if(working())return;
  const r=await call({rev:syncRev});
  if(r.erased){st=fresh(false);keep();syncReady=false;syncMsg="Аккаунт удалён";redraw();return;}
+ if(r.owner&&!hasData(st)&&!r.erased&&(!r.data||!hasData(JSON.parse(r.data)))){
+  const uid=String(tg.initDataUnsafe?.user?.id||'');
+  const flag=storageKey+'_legacy_checked';
+  try{if(uid&&!localStorage.getItem(flag)){
+    const candidates=[storageKey+'_backup','szv1','szv1_backup'];
+    for(const k of candidates){const raw=localStorage.getItem(k);if(!raw)continue;const old=JSON.parse(raw);if(!hasData(old)||old.demo||!Array.isArray(old.tasks)||!old.done)continue;
+      if(confirm('Найдены прежние данные на этом устройстве. Восстановить только если это точно твои данные? Задач: '+old.tasks.length+', целей: '+(old.goals?.length||0))){
+        localStorage.setItem(storageKey+'_before_recovery',JSON.stringify(st));localStorage.setItem(storageKey+'_recovered_source',raw);
+        syncRev=r.rev;syncReady=true;dirty=true;adopt(old);mark_();await doPush();localStorage.setItem(flag,'1');return;
+      }break;
+    }localStorage.setItem(flag,'1');
+  }}catch(e){syncMsg='Не удалось восстановить локальную копию.';return}
+ }
  if(r.data){
   const server=JSON.parse(r.data);
-  if(!syncRev&&!hasData(server)&&!server.chatReset){syncReady=true;syncRev=r.rev;await doPush();return}
+  if(hasData(st)&&!hasData(server)&&!server.chatReset){syncReady=true;syncRev=r.rev;await doPush();return}
   if(working())return;
   if(!syncRev){try{if(hasData(st))localStorage.setItem(storageKey+'_backup',JSON.stringify(st))}catch(e){}dirty=false;lastData=r.data;syncRev=r.rev;adopt(server)}
   else if(dirty){syncRev=r.rev;adopt(merge(server,st))}
