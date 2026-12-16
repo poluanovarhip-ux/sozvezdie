@@ -41,3 +41,16 @@ Server prompts in prompts.js, four explicit modes, bounded context, JSON validat
 - On empty response, HTTP failure, invalid JSON or timeout, pause new AI calls for 5 minutes per running server instance. Existing in-flight calls can still complete; restart clears pause. User entitlement restored, monetary reservation and global attempt remain counted.
 - Existing AI_RESERVE_MICRO_BYN is treated as baseline for 1200 output tokens; reserve multiplied by 4 or 7 respectively. This is a conservative heuristic, not a verified tariff bound. Do not lower it or raise monthly caps blindly. Verify actual provider tariffs and enforce external balance limit. Existing caps may block requests sooner. No data migration.
 - Live test: first send ONE message, inspect Railway AI response finish/chars/usage and AIAI debit; only if successful send next message. Optional `node ai-check.mjs` sends one paid synthetic call outside application budget; `--two` sends up to two. No live call performed during packaging.
+
+## Pilot V8.1 — Admin Tools
+- `/user ID`: карточка пользователя, сброс диалога, повтор знакомства, возврат до 5 запросов, подарок PLUS на 30 дней.
+- `/resetchat ID`, `/resetintro ID`: подтверждение кнопкой, срок 5 минут, одноразовое действие. Только ADMIN_ID в личном чате.
+- Сброс сохраняет задачи, цели, финансы и подписку; повтор знакомства также очищает профиль наставника. Квота отдельно.
+- Сброс доступен только для синхронизированных данных. Открытое приложение получит изменение при следующей синхронизации; старый ответ может быть виден до неё. Конфликт ревизий защищает сервер от восстановления старого диалога обычным клиентом.
+- AI payload, prompts, budgets unchanged. No new environment variables. Local tests mock Telegram/AIAI; live UI not tested.
+
+## Pilot V8.2 — Web Admin
+Open /admin via the bot command /admin or the owner button in the app. Telegram signed initData and ADMIN_ID are required on every API call. Overview, paginated user search, chat reset, onboarding reset, quota restoration, PLUS gifts, payment list and 90-day web action audit. Refunds remain in the bot /payments. No new environment variables. AI code unchanged. Single-server storage assumptions remain. Browser and live Telegram testing still required.
+
+## Pilot V9
+Analytics (30 days), paid conversion, AI telemetry (90 days), persistent tariff overrides, bonus-code campaigns (/promo CODE), batched service broadcasts, AIAI CSV expense import. CSV is manual, not live API; use only project-specific exports. Broadcasts run in the open admin page, no automatic retry; ambiguous sends are not retried. Existing recurring invoice prices are unchanged. Railway single-instance storage assumptions remain. No live Telegram or AIAI test performed.

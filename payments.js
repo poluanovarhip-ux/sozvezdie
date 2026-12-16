@@ -1,3 +1,5 @@
+import { tariffs, redeem } from './admin-business.js';
+import { validId, resetChat, userPanel, confirmUserAction, consumeAction } from './admin-users.js';
 // Подписка за звёзды Telegram (XTR): счёт, проверка платежа, лимиты ИИ, команды владельца.
 import { randomUUID, createHash } from 'node:crypto';
 import { packages, reserveMoney, dashboard } from './business.js';
@@ -24,7 +26,7 @@ export async function getSub(env, id) {
 }
 
 export async function status(env, id) {
-  const c = config(env), sub = await getSub(env, id);
+  const c = {...config(env),...await tariffs(env)}, sub = await getSub(env, id);
   const used = Number(await env.LIMITS.get(`${id}:${today().slice(0,7)}`)) || 0;
   const limit = sub ? c.pro : c.free;
   return { pro: Boolean(sub), until: sub?.until || 0, price: c.price, admin: c.admins.includes(String(id)), limit, credits: Number(await env.LIMITS.get(`credits:${id}`))||0, left: Math.max(0, limit - used) + (Number(await env.LIMITS.get(`credits:${id}`))||0), packages };
@@ -32,7 +34,7 @@ export async function status(env, id) {
 
 // Занимает один запрос к ИИ. Возвращает null, если можно, иначе причину отказа.
 export async function takeQuota(env, id, receipt = {}) {
-  const c = config(env), sub = await getSub(env, id), limit = sub ? c.pro : c.free;
+  const c = {...config(env),...await tariffs(env)}, sub = await getSub(env, id), limit = sub ? c.pro : c.free;
   const month = today().slice(0,7), mine = `${id}:${month}`;
   const all = `budget:${sub ? 'pro' : 'free'}:${month}`;
   return env.LIMITS.transaction(tx => {
@@ -58,7 +60,7 @@ export function restoreQuota(env, receipt) {
 }
 
 export async function createInvoice(env, user, count) {
-  const c = config(env);
+  const c = {...config(env),...await tariffs(env)};
   const pack=packages.find(p=>p.count===count); if(count!==undefined&&!pack)return null;
   const order={uid:String(user.id),amount:pack?.price||c.price,count:pack?.count||0,at:Date.now()};
   const payload='ord:'+randomUUID(); env.LIMITS.transaction(tx=>tx.put(payload,JSON.stringify(order)));
@@ -110,10 +112,15 @@ async function onPayment(env, msg) {
 
 const refundToken = charge => createHash('sha256').update(charge).digest('hex').slice(0,40);
 const refundButton = charge => ({text:'Вернуть звёзды',callback_data:'refund:'+refundToken(charge)});
-const HELP_ADMIN = '/stats — сводка\n/grant ID ДНИ — подарить подписку\n/refund ID_ПЛАТЕЖА — вернуть звёзды\n/payments — последние платежи и возвраты\n/restorequota ID ЧИСЛО — восстановить запросы';
+const HELP_ADMIN = '/user ID — управление пользователем\n/resetchat ID — сброс диалога\n/resetintro ID — повторное знакомство\n/stats — сводка\n/grant ID ДНИ — подарить подписку\n/refund ID_ПЛАТЕЖА — вернуть звёзды\n/payments — последние платежи и возвраты\n/restorequota ID ЧИСЛО — восстановить запросы';
 
 async function adminCommand(env, msg, cmd, args) {
   const reply = text => tg(env, 'sendMessage', { chat_id: msg.chat.id, text });
+  if(['/user','/resetchat','/resetintro'].includes(cmd)){
+    const id=args[0];if(!validId(id))return reply(`Формат: ${cmd} ID`);
+    if(cmd==='/user')return userPanel(env,msg.chat.id,id,status);
+    return confirmUserAction(env,msg.chat.id,id,cmd==='/resetintro'?'intro':'chat');
+  }
   if(cmd==='/payments'){
     const keys=(await env.LIMITS.list({prefix:'pay:'})).keys;
     const rows=(await Promise.all(keys.map(async k=>({charge:k.name.slice(4),rec:parse(await env.LIMITS.get(k.name))})))).filter(x=>x.rec).sort((a,b)=>b.rec.at-a.rec.at).slice(0,10);
@@ -164,7 +171,7 @@ async function adminCommand(env, msg, cmd, args) {
 }
 
 export async function handleUpdate(env, u, publicUrl) {
-  const c = config(env);
+  const c = {...config(env),...await tariffs(env)};
   if (u.pre_checkout_query) {
     const q = u.pre_checkout_query;
     const order=parse(await env.LIMITS.get(q.invoice_payload));
@@ -183,6 +190,23 @@ export async function handleUpdate(env, u, publicUrl) {
   if(u.callback_query){
     const q=u.callback_query;
     if(!c.admins.includes(String(q.from?.id))||q.message?.chat?.type!=='private'||String(q.message.chat.id)!==String(q.from.id))return tg(env,'answerCallbackQuery',{callback_query_id:q.id,text:'Нет доступа',show_alert:true});
+    const menu=/^usr:(chat|intro|quota|gift):(\d{1,16})$/.exec(q.data||'');
+    const decision=/^usr-(ok|no):([a-f0-9-]{36})$/.exec(q.data||'');
+    if(menu||decision){
+      await tg(env,'answerCallbackQuery',{callback_query_id:q.id});
+      if(menu&&validId(menu[2]))return confirmUserAction(env,q.from.id,menu[2],menu[1]);
+      if(!decision)return;
+      const a=await consumeAction(env,q.from.id,decision[2]);
+      const edit=text=>tg(env,'editMessageText',{chat_id:q.from.id,message_id:q.message.message_id,text,reply_markup:{inline_keyboard:[]}});
+      if(!a)return edit('Подтверждение истекло или уже использовано.');
+      if(decision[1]==='no')return edit('Отменено.');
+      if(a.action==='chat'||a.action==='intro')return edit(await resetChat(env,a.id,a.action==='intro')?'Готово. Изменения появятся при синхронизации.':'Нет синхронизированных данных пользователя.');
+      if(a.action==='quota'||a.action==='gift'){
+        await adminCommand(env,{chat:q.message.chat},a.action==='quota'?'/restorequota':'/grant',[a.id,a.action==='quota'?'5':'30']);
+        return edit('Команда обработана. См. ответ бота.');
+      }
+      return edit('Неизвестное действие.');
+    }
     const match=/^(refund|confirm|cancel):([a-f0-9]{40})$/.exec(q.data||'');
     if(!match)return tg(env,'answerCallbackQuery',{callback_query_id:q.id,text:'Неизвестная команда'});
     await tg(env,'answerCallbackQuery',{callback_query_id:q.id});
@@ -202,11 +226,13 @@ export async function handleUpdate(env, u, publicUrl) {
   if (msg.successful_payment) return onPayment(env, msg);
   const [cmdRaw, ...args] = String(msg.text || '').trim().split(/\s+/);
   const cmd = cmdRaw.toLowerCase().split('@')[0];
+  if(cmd==='/promo' && msg.chat.type==='private')return tg(env,'sendMessage',{chat_id:msg.chat.id,text:await redeem(env,String(msg.from.id),args[0])?'Промокод активирован. Запросы добавлены.':'Промокод недоступен.'});
   const reply = (text, extra) => tg(env, 'sendMessage', { chat_id: msg.chat.id, text, ...extra });
   const open = publicUrl && { reply_markup: { inline_keyboard: [[{ text: 'Открыть приложение', web_app: { url: publicUrl } }]] } };
   const link = path => (publicUrl ? `${publicUrl}${path}` : '(нет адреса сервера)');
 
-  if (c.admins.includes(String(msg.from.id)) && ['/stats', '/grant', '/refund', '/admin','/finance','/payments','/restorequota'].includes(cmd)) return adminCommand(env, msg, cmd, args);
+  if (cmd==='/admin' && c.admins.includes(String(msg.from.id)) && publicUrl) return reply(HELP_ADMIN,{reply_markup:{inline_keyboard:[[{text:'Открыть админ-панель',web_app:{url:publicUrl+'/admin'}}]]}});
+  if (c.admins.includes(String(msg.from.id)) && ['/stats', '/grant', '/refund', '/admin','/finance','/payments','/restorequota','/user','/resetchat','/resetintro'].includes(cmd)) return adminCommand(env, msg, cmd, args);
   if (cmd === '/terms') return reply(`Условия использования: ${link('/terms')}\nПодписка стоит ${c.price} ⭐ за 30 дней и продлевается автоматически.`);
   if (cmd === '/privacy') return reply(`Политика конфиденциальности: ${link('/privacy')}`);
   if (cmd === '/paysupport' || cmd === '/support') {

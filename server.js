@@ -1,3 +1,4 @@
+import { tariffs } from './admin-business.js';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import app, { remind } from './app.js';
@@ -40,9 +41,9 @@ const env = {
       if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 });
       if (pathname === '/health') return new Response('ok');
       if (pathname === '/status') return Response.json({ ...status, domain: Boolean(publicUrl), encrypted: store.encrypted });
-      const page = { '/': 'index', '/index.html': 'index', '/terms': 'terms', '/privacy': 'privacy' }[pathname];
+      const page = { '/': 'index', '/index.html': 'index', '/terms': 'terms', '/privacy': 'privacy', '/admin': 'admin' }[pathname];
       if (!page) return new Response('Not found', { status: 404 });
-      const c = config(env);
+      const c = {...config(env),...await tariffs(env)};
       const html = (await readFile(new URL(`./public/${page}.html`, import.meta.url), 'utf8'))
         .replaceAll('{{SUPPORT}}', (c.support || 'контакт не указан').replace(/[<>&"]/g, ''))
         .replaceAll('{{PRICE}}', String(c.price)).replaceAll('{{FREE}}', String(c.free)).replaceAll('{{PRO}}', String(c.pro));
@@ -54,8 +55,8 @@ for (const name of ['BOT_TOKEN', 'API_KEY']) if (!env[name]) console.warn(`Не 
 if (!env.ADMIN_ID) console.warn('Не задан ADMIN_ID: команды /stats, /grant, /refund недоступны.');
 
 // Что настроено (без самих ключей): открывается по адресу /status
-const status = { version: 'pilot-v8', bot: null, aiKey: Boolean(env.API_KEY) };
-console.log('Sozvezdie pilot-v8 AI token budget and cooldown');
+const status = { version: 'pilot-v9', bot: null, aiKey: Boolean(env.API_KEY) };
+console.log('Sozvezdie pilot-v9 Admin Tools');
 const publicUrl = e.PUBLIC_URL || (e.RAILWAY_PUBLIC_DOMAIN ? `https://${e.RAILWAY_PUBLIC_DOMAIN}` : '');
 
 const CSP = [
