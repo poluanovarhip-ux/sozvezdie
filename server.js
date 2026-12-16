@@ -42,6 +42,9 @@ const env = {
       if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 });
       if (pathname === '/health') return new Response('ok');
       if (pathname === '/status') return Response.json({ ...status, domain: Boolean(publicUrl), encrypted: store.encrypted });
+      if (pathname === '/fflate.js') return new Response(await readFile(new URL('./public/fflate.js', import.meta.url)), {
+        headers: { 'content-type': 'text/javascript; charset=utf-8' }
+      });
       const page = { '/': 'index', '/index.html': 'index', '/terms': 'terms', '/privacy': 'privacy', '/admin': 'admin' }[pathname];
       if (!page) return new Response('Not found', { status: 404 });
       const c = {...config(env),...await tariffs(env)};

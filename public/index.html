@@ -90,6 +90,7 @@ html.keyboard-open nav{visibility:hidden;pointer-events:none}html.keyboard-open 
 <body>
 <main id="app"></main>
 <nav id="nav"></nav>
+<script src="/fflate.js"></script>
 <script>
 const S=[['body','Тело'],['money','Финансы'],['mind','Интеллект'],['will','Дисциплина'],['love','Отношения']];
 const SN=Object.fromEntries(S), col=k=>getComputedStyle(document.documentElement).getPropertyValue('--'+k).trim();
@@ -404,7 +405,7 @@ const saved=()=>F().goals.reduce((a,g)=>a+g.saved,0);
 
 /* выписка из банка: файл читается прямо на устройстве */
 let imp=null,impMsg='',impBusy=false,finMonth='';
-const XLSX_URL='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+
 const KEYS=[['body',/аптек|apteka|фитнес|fitness|спорт|sport|\bgym\b|клиник|стоматолог|медиц|бассейн/i],['mind',/книг|book|курсы|\bкурс\b|course|обучен|образован|udemy|skillbox/i],['love',/цвет|flower|подар|кафе|cafe|coffee|кофе|ресторан|restaurant|кино|cinema|пицц|pizza/i],['money',/брокер|вклад|депозит|инвест|страхов/i],['base',/евроопт|evroopt|санта|santa|соседи|sosedi|гиппо|gippo|корона|продукт|market|магазин|жкх|ерип|erip|азс|\bazs\b|такси|taxi|yandex|метро|транспорт|\ba1\b|мтс|\bmts\b|связь|аренд/i]];
 const catFor=n=>F().rules?.[n]||KEYS.find(([,re])=>re.test(n))?.[0]||'';
 function num(v){if(typeof v=='number')return v;let t=String(v??'').replace(/[\s ']/g,'').replace(/−/g,'-').replace(/[^\d.,()+-]+$|^[^\d(+-]+/g,'');
@@ -414,26 +415,67 @@ function day(v){let y,m,d,x;
  if(typeof v=='number'){if(v<36000||v>60000)return'';return new Date(Math.round((v-25569)*864e5)).toISOString().slice(0,10)}
  const t=String(v??'').trim();
  if(x=t.match(/^(\d{4})-(\d\d)-(\d\d)/))[,y,m,d]=x;else if(x=t.match(/^(\d{1,2})[.\/](\d{1,2})[.\/](\d{4}|\d\d)\b/)){[,d,m,y]=x;if(y.length==2)y='20'+y}else return'';
- return +m>=1&&+m<=12&&+d>=1&&+d<=31?`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`:''}
+ return +m>=1&&+m<=12&&+d>=1&&+d<=new Date(Date.UTC(+y,+m,0)).getUTCDate()?`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`:''}
 function csv(text){
- const first=text.split('\n').slice(0,20).join('\n'),sep=[';','\t',','].map(c=>[c,first.split(c).length]).sort((a,b)=>b[1]-a[1])[0][0];
+ const first=text.split('\n').slice(0,20).join('\n').replace(/"(?:[^"]|"")*"/g,''),sep=[';','\t',','].map(c=>[c,first.split(c).length]).sort((a,b)=>b[1]-a[1])[0][0];
  const rows=[];let row=[],cell='',q=false;
  for(let i=0;i<text.length;i++){const c=text[i];
   if(q){if(c=='"'){if(text[i+1]=='"'){cell+='"';i++}else q=false}else cell+=c}
   else if(c=='"'&&!cell)q=true;else if(c==sep){row.push(cell);cell=''}else if(c=='\n'){row.push(cell.replace(/\r$/,''));rows.push(row);row=[];cell=''}else cell+=c}
  if(cell||row.length){row.push(cell);rows.push(row)}
  return rows}
-const loadXlsx=()=>window.XLSX?Promise.resolve():new Promise((ok,no)=>{const e=document.createElement('script');e.src=XLSX_URL;e.onload=ok;e.onerror=()=>{e.remove();no()};document.head.append(e)});
+function excelRows(buf){
+ const files=new Map()
+ let total=0
+ const zip=new fflate.Unzip(file=>{
+  if(!/^xl\/(sharedStrings|workbook|worksheets\/sheet1)\.xml$/.test(file.name))return
+  const decoder=new TextDecoder()
+  let xml=''
+  file.ondata=(err,bytes,last)=>{
+   if(err)throw err
+   total+=bytes.length
+   if(total>10e6)throw 'Слишком большая таблица.'
+   xml+=decoder.decode(bytes,{stream:!last})
+   if(last){
+    if(/<!DOCTYPE/i.test(xml))throw 'Неподдерживаемый XML.'
+    const doc=new DOMParser().parseFromString(xml,'application/xml')
+    if(doc.querySelector('parsererror'))throw 'Повреждённый XML.'
+    files.set(file.name,doc)
+   }
+  }
+  file.start()
+ })
+ zip.register(fflate.UnzipInflate)
+ const data=new Uint8Array(buf)
+ for(let i=0;i<data.length;i+=4096)zip.push(data.subarray(i,i+4096),i+4096>=data.length)
+ const sheet=files.get('xl/worksheets/sheet1.xml')
+ if(!sheet)throw 'Не найден лист sheet1. Сохраните нужный лист в CSV.'
+ if(files.get('xl/workbook.xml')?.querySelector('workbookPr[date1904="1"],workbookPr[date1904="true"]'))throw 'Для дат Excel 1904 сохраните лист в CSV.'
+ const strings=Array.from(files.get('xl/sharedStrings.xml')?.querySelectorAll('si')||[],s=>s.textContent)
+ const rows=[]
+ for(const row of sheet.querySelectorAll('sheetData > row')){
+  if(rows.length>=20000)throw 'Слишком много строк.'
+  const cells=[]
+  for(const cell of row.querySelectorAll('c')){
+   const ref=cell.getAttribute('r')?.match(/^[A-Z]+/)?.[0]
+   const col=ref?[...ref].reduce((n,c)=>26*n+c.charCodeAt(0)-64,0)-1:cells.length
+   if(col>=100)throw 'Слишком много столбцов.'
+   const type=cell.getAttribute('t'),v=cell.querySelector('v')?.textContent||''
+   cells[col]=type==='s'?strings[+v]??'':type==='inlineStr'?cell.querySelector('is')?.textContent||'':
+    (!type||type==='n')&&v!==''?Number(v):v
+  }
+  rows.push(cells)
+ }
+ return rows
+}
 async function readBank(file){
  imp=null;impMsg='Читаю файл…';render();
  try{
-  if(/\.pdf$/i.test(file.name))throw'PDF пока не читаю. Скачай выписку из банка в Excel или CSV.';
-  if(!/\.(csv|txt)$/i.test(file.name))throw'Для безопасности пока поддерживается только CSV.';
+  if(!/\.(csv|txt|xlsx)$/i.test(file.name))throw 'Выберите CSV, TXT или Excel (.xlsx).';
   if(file.size>5e6)throw'Файл больше 5 МБ. Скачай выписку за меньший период.';
   const buf=await file.arrayBuffer();let rows;
   if(/\.(csv|txt)$/i.test(file.name)){let t;try{t=new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){t=new TextDecoder('windows-1251').decode(buf)}rows=csv(t.replace(/^﻿/,''))}
-  else{try{await loadXlsx()}catch(e){throw'Не загрузился модуль для Excel. Проверь интернет или сохрани выписку в CSV.'}
-   const wb=XLSX.read(buf,{type:'array',codepage:1251}),ws=wb.Sheets[wb.SheetNames[0]];rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''})}
+  else rows=excelRows(buf);
   if(rows.length>20000||rows.some(r=>r.length>100))throw'Слишком большая таблица.';prepare(rows);impMsg=''
  }catch(e){impMsg=typeof e=='string'?e:'Не получилось прочитать файл. Нужна выписка в CSV или Excel.'}
  render()}
@@ -455,7 +497,7 @@ function prepare(rows){
  if(date<0||amt<0)throw'Не нашёл в файле даты и суммы.';
  const flip=inc<0&&!data.some(r=>num(r[amt])<0);
  imp={data,names,cols:{date,amt,inc,desc},flip,cats:Object.create(null)};
- if(!entries().length)throw imp=null,'Не нашёл в файле ни одной операции.'}
+ if(!entries().length)throw 'Нет операций. Проверьте выбор колонок.'}
 function entries(){
  const{data,cols:c,flip}=imp,out=[];
  for(const r of data){const d=day(r[c.date]);if(!d)continue;
@@ -469,7 +511,7 @@ function fresh_(){const seen={};for(const o of F().ops){const k=[o.d,o.a,o.type,
  return entries().filter(o=>{const k=[o.d,o.a,o.type,o.note].join('|');if(seen[k]){seen[k]--;return false}return true})}
 function groups(){const g=Object.create(null);for(const o of entries())if(o.type=='out'){const x=g[o.note]=g[o.note]||{n:o.note,c:0,a:0};x.c++;x.a+=o.a}return Object.values(g).sort((a,b)=>b.a-a.a)}
 function impCard(){
- const head=`<h2>Выписка из банка</h2><label for="bank" class="mute">Файл CSV. Файл читается на этом устройстве, на сервер попадают только записанные операции.</label><input type="file" id="bank" accept=".csv,.txt">${impMsg?`<span class="mute" role="status">${esc(impMsg)}</span>`:''}`;
+ const head=`<h2>Выписка из банка</h2><label for="bank" class="mute">CSV, TXT или Excel (.xlsx, лист sheet1), до 5 МБ. Файл читается на этом устройстве, на сервер попадают только записанные операции.</label><input type="file" id="bank" accept=".csv,.txt,.xlsx">${impMsg?`<span class="mute" role="status">${esc(impMsg)}</span>`:''}`;
  if(!imp)return`<section class="card">${head}</section>`;
  const all_=entries(),neu=fresh_(),g=groups(),unknown=g.filter(x=>x.n&&!(x.n in imp.cats)&&!catFor(x.n)).length;
  const pick=(k,l,none)=>`<label class="row"><span class="mute">${l}</span><select data-col="${k}" style="max-width:60%">${none?'<option value="-1">нет</option>':''}${imp.names.map((n,i)=>`<option value="${i}" ${imp.cols[k]==i?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`;
@@ -715,7 +757,7 @@ document.addEventListener('change',e=>{const i=e.target.id;if(i=='am'||i=='pm'){
 document.addEventListener('change',e=>{const id=e.target.id,T=e.target;
  if(id=='bank'){if(T.files[0])readBank(T.files[0]);return}
  if(id=='month'){finMonth=T.value;tips=[];render()}
- if(imp){if(T.dataset.col){imp.cols[T.dataset.col]=+T.value;render()}if(T.dataset.cat!=null){imp.cats[T.dataset.cat]=T.value}if(id=='flip'){imp.flip=T.checked;render()}}
+ if(imp){if(T.dataset.col){imp.cols[T.dataset.col]=+T.value;impMsg=entries().length?'':'Нет операций. Проверьте выбор колонок.';render()}if(T.dataset.cat!=null){imp.cats[T.dataset.cat]=T.value}if(id=='flip'){imp.flip=T.checked;render()}}
 if(id=='cur'){F().cur=e.target.value;save();render()}if(id=='budget'){F().budget=cents(e.target.value);save();render()}
  const i=e.target.dataset.pick;if(i!=null)skip=e.target.checked?skip.filter(x=>x!=+i):[...skip,+i]});
 document.addEventListener('input',e=>{const t=e.target;if(t.id==='msg'){chatDraft=t.value;sizeComposer(t)}if(t.id=='name'){st.name=t.value;save()}if(t.id=='pv'){preview=+t.value;document.getElementById('pvl').textContent=preview?'стадия '+preview+' из 7':'как сейчас';draw()}});
