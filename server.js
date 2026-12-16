@@ -153,7 +153,7 @@ async function startBot() {
   let offset = 0;
   for (;;) {
     try {
-      const updates = await tg(env, 'getUpdates', { offset, timeout: 50, allowed_updates: ['message', 'pre_checkout_query'] }, 65_000);
+      const updates = await tg(env, 'getUpdates', { offset, timeout: 50, allowed_updates: ['message', 'pre_checkout_query', 'callback_query'] }, 65_000);
       if (!updates.ok) { console.log('getUpdates:', updates.description); await pause(5000); continue; }
       // Параллельно: ответ на pre_checkout_query должен уйти в течение 10 секунд.
       await Promise.all(updates.result.map(handle));

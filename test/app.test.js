@@ -143,3 +143,16 @@ test('money ceiling fails closed and persists',async()=>{mockFetch();const env=m
 test('admin endpoint protected',async()=>{mockFetch();const env=mkEnv();assert.equal((await post(env,'/api/admin',{initData:sign(7)})).status,403);assert.equal((await post(env,'/api/admin',{initData:sign(1)})).status,200);});
 test('package invoice credits only once',async()=>{mockFetch();const env=mkEnv();await post(env,'/api/sub',{initData:sign(7),action:'invoice',count:50});const inv=calls.find(c=>c.method==='createInvoiceLink').body;assert.equal(inv.subscription_period,undefined);await handleUpdate(env,pay(7,'pack',inv.payload));await handleUpdate(env,pay(7,'pack',inv.payload));assert.equal(await env.LIMITS.get('credits:7'),'50');});
 test('encrypted backup restores',async()=>{const s=createStore(dir(),'secret-key-for-tests');await s.put('k','value');const path=s.backup();const target=dir();writeFileSync(join(target,'data.json'),readFileSync(path));assert.equal(await createStore(target,'secret-key-for-tests').get('k'),'value');});
+
+test('support copies exact charge; admin refund buttons require confirmation and authorization',async()=>{
+ mockFetch();const env=mkEnv();const charge='x'.repeat(120);await handleUpdate(env,pay(7,charge));
+ const cmd=(id,text)=>({message:{chat:{id,type:'private'},from:{id},text}});
+ await handleUpdate(env,cmd(7,'/paysupport'));assert.ok(calls.at(-1).body.text.endsWith(charge));assert.equal(calls.at(-1).body.reply_markup.inline_keyboard[0][0].copy_text.text,charge);
+ await handleUpdate(env,cmd(1,'/payments'));const data=calls.at(-1).body.reply_markup.inline_keyboard[1][0].callback_data;assert.ok(Buffer.byteLength(data)<=64);
+ const cb=(id,data)=>({callback_query:{id:'q',from:{id},message:{chat:{id,type:'private'},message_id:1},data}});
+ await handleUpdate(env,cb(7,data));assert.equal(calls.at(-1).body.text,'Нет доступа');
+ await handleUpdate(env,cb(1,data));assert.equal(calls.filter(c=>c.method==='refundStarPayment').length,0);
+ const confirm=calls.at(-1).body.reply_markup.inline_keyboard[0][0].callback_data;
+ await handleUpdate(env,cb(1,confirm));await handleUpdate(env,cb(1,confirm));assert.equal(calls.filter(c=>c.method==='refundStarPayment').length,1);
+});
+test('refund accepts trailing punctuation',async()=>{mockFetch();const env=mkEnv();await handleUpdate(env,pay(7,'abc'));await handleUpdate(env,{message:{chat:{id:1,type:'private'},from:{id:1},text:'/refund abc.'}});assert.equal(JSON.parse(await env.LIMITS.get('pay:abc')).refunded,true);});
