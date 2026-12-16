@@ -2,7 +2,7 @@ import { buildMessages, validMode, decode } from './prompts.js';
 // Логика мини-аппки: проверяет, что запрос пришёл из Telegram, шлёт напоминания и ходит к ИИ.
 import { timingSafeEqual } from 'node:crypto';
 import { activity, dashboard } from './business.js';
-import { status, takeQuota, createInvoice } from './payments.js';
+import { status, takeQuota, restoreQuota, createInvoice } from './payments.js';
 
 const enc = new TextEncoder();
 const hmac = async (key, data) => {
@@ -195,23 +195,26 @@ export default {
     const quota = await status(env, user.id);
     const {messages, force} = buildMessages(mode, turns, body.context, quota);
     // Лимиты: у бесплатных и подписчиков разные, плюс общий потолок на день.
-    const refusal = await takeQuota(env, user.id);
-    if (refusal) return fail(refusal === 'free_limit' ? 402 : 429);
-
-    let res;
+    const receipt = {};
+    const refusal = await takeQuota(env, user.id, receipt);
+    if (refusal) return Response.json({error:refusal,quota:await status(env,user.id)}, {status:refusal==='free_limit'?402:429});
+    let success=false, reason='upstream_error';
     try {
-      res = await fetch(env.AI_URL, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${env.API_KEY}` },
-        body: JSON.stringify({ model: env.AI_MODEL, max_tokens: 1200, messages }),
-        signal: AbortSignal.timeout(45000),
+      const res = await fetch(env.AI_URL, {
+        method:'POST', headers:{'content-type':'application/json',authorization:`Bearer ${env.API_KEY}`},
+        body:JSON.stringify({model:env.AI_MODEL,max_tokens:force?2200:1200,messages}),
+        signal:AbortSignal.timeout(120000),
       });
-    } catch (e) { console.log('AI недоступен:', String(e)); return fail(502); }
-    if (!res.ok) { console.log('AI ответил', res.status, 'upstream error'); return fail(502); }
-    try {
-      const data = await res.json();
-      const result = decode(data.choices?.[0]?.message?.content, mode, force);
-      return Response.json({ text: JSON.stringify(result), quota: await status(env, user.id) });
-    } catch { return fail(502); }
+      if(!res.ok){reason='upstream_http';console.log('AI HTTP',res.status);throw Error(reason);}
+      reason='invalid_json';
+      const data=await res.json();
+      const result=decode(data.choices?.[0]?.message?.content,mode,force);
+      const response=Response.json({text:JSON.stringify(result),quota:await status(env,user.id)});
+      success=true;return response;
+    } catch(e) {
+      if(e?.name==='TimeoutError'||e?.name==='AbortError')reason='timeout';
+      console.log('AI failure',mode,reason);
+    } finally {if(!success)restoreQuota(env,receipt);}
+    return Response.json({error:reason,quota:await status(env,user.id)},{status:502});
   },
 };

@@ -156,3 +156,11 @@ test('support copies exact charge; admin refund buttons require confirmation and
  await handleUpdate(env,cb(1,confirm));await handleUpdate(env,cb(1,confirm));assert.equal(calls.filter(c=>c.method==='refundStarPayment').length,1);
 });
 test('refund accepts trailing punctuation',async()=>{mockFetch();const env=mkEnv();await handleUpdate(env,pay(7,'abc'));await handleUpdate(env,{message:{chat:{id:1,type:'private'},from:{id:1},text:'/refund abc.'}});assert.equal(JSON.parse(await env.LIMITS.get('pay:abc')).refunded,true);});
+
+test('V5 failed provider and malformed JSON restore user quota but retain money',async()=>{
+ const env=mkEnv();const ask=()=>post(env,'/api/mentor',{initData:sign(71),turns:[{role:'user',content:'hi'}]});
+ globalThis.fetch=async()=>new Response('',{status:503});assert.equal((await ask()).status,502);
+ globalThis.fetch=async()=>Response.json({choices:[{message:{content:'bad'}}]});const r=await ask();assert.equal(r.status,502);assert.equal((await r.json()).quota.left,2);
+ assert.equal(await env.LIMITS.get('money:'+new Date().toISOString().slice(0,7)),'200');mockFetch();assert.equal((await ask()).status,200);
+});
+test('V5 failed paid credit restored',async()=>{const env=mkEnv();const key='72:'+new Date().toISOString().slice(0,7);await env.LIMITS.put(key,'2');await env.LIMITS.put('credits:72','1');globalThis.fetch=async()=>{throw new Error('network')};const r=await post(env,'/api/mentor',{initData:sign(72),turns:[{role:'user',content:'hi'}]});assert.equal(r.status,502);assert.equal(await env.LIMITS.get('credits:72'),'1');});

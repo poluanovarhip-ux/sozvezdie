@@ -173,7 +173,7 @@ const tg=window.Telegram?.WebApp;
 if(tg?.initData){tg.ready();tg.expand();try{tg.setHeaderColor('#090b12');tg.setBackgroundColor('#090b12');tg.disableVerticalSwipes()}catch(e){}
  sample={json:async (turns,opts={})=>{
   const res=await fetch('/api/mentor',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:tg.initData,turns,mode:opts.mode||'mentor',context:opts.context})});
-  if(!res.ok){loadSub();throw{code:res.status==429?'rate_limited':res.status==402?'free_limit':'upstream_error'}};
+  if(!res.ok){const err=await res.json().catch(()=>({}));if(err.quota)sub=err.quota;else loadSub();throw{code:err.error||(res.status==429?'rate_limited':res.status==402?'free_limit':'upstream_error')}};
   const data=await res.json();if(data.quota)sub=data.quota;
   const t=data.text||'';return JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1))}};aiState='ok'}
 else aiState='off';
@@ -230,7 +230,7 @@ async function ask(){
  }catch(e){
   if(['not_granted','sampling_disabled','not_declared','capability_disabled','capability_removed'].includes(e?.code)){sample=null;aiState='off'}
   else if(e?.code=='free_limit'){needPay=true;aiErr='';loadSub()}
-  else aiErr=e?.code=='rate_limited'?'Лимит запросов. Попробуй чуть позже.':'Ответ не получился. Нажми «Повторить».'}
+  else aiErr=e?.code=='rate_limited'?'Лимит запросов. Попробуй чуть позже.':e?.code=='budget'?'Достигнут денежный лимит ИИ. Обратись в поддержку.':e?.code=='timeout'?'ИИ не успел ответить. Запрос возвращён.':'Ответ не получился. При ошибке ИИ запрос возвращается.'}
  busy=false;render();
  document.getElementById('end')?.scrollIntoView({block:'nearest'})}
 function say(text){text=text.trim();if(!text||busy||!sample)return;st.chat.push({role:'user',content:text.slice(0,500)});save();ask()}
@@ -541,7 +541,7 @@ function introView(){
  const msgs=[{role:'assistant',content:JSON.stringify(first())},...st.chat],last=msgs[msgs.length-1],off=aiState!='ok';
  let opts=[];if(!busy&&last.role=='assistant')try{opts=JSON.parse(last.content).options||[]}catch(e){}
  const answered=st.chat.filter(m=>m.role=='user').length;
- return`<div class="intro"><div class="row"><span class="cap">Знакомство · ${sub?`осталось ${sub.left} запросов`:""}</span><button data-skipintro>Пропустить</button></div><div class="bar"><i style="width:${Math.min(92,8+answered*16)}%"></i></div>
+ return`<div class="intro"><div class="row"><span class="cap">Знакомство · ${sub?`осталось ${sub.left} ${sub.left%100>=11&&sub.left%100<=14?'запросов':sub.left%10===1?'запрос':[2,3,4].includes(sub.left%10)?'запроса':'запросов'}`:""}</span><button data-skipintro>Пропустить</button></div><div class="bar"><i style="width:${Math.min(92,8+answered*16)}%"></i></div>
  <div class="talk" aria-live="polite">${msgs.map(m=>{if(m.role=='user')return`<div class="say me">${esc(m.content)}</div>`;let a={};try{a=JSON.parse(m.content)}catch(e){}return`<div class="say">${esc(a.message||'')}</div>`}).join('')}${busy?'<div class="say mute">Думаю…</div>':''}</div>
  ${aiState=='off'?'<span class="mute">ИИ здесь недоступен. Нажми «Пропустить», задачи можно добавить вручную.</span>':''}
  ${paywall()}${aiErr?`<span class="mute" style="color:var(--body)">${aiErr}</span>`:''}${!busy&&!off&&last.role=='user'&&!needPay?'<button data-retry>Повторить</button>':''}

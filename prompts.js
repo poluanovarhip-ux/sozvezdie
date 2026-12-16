@@ -10,7 +10,7 @@ export function buildMessages(mode, turns, context, quota){
 export function validMode(mode){return Object.hasOwn(rules,mode)}
 export function decode(text,mode,force){
  const raw=String(text||'').replace(/<think>[\s\S]*?<\/think>/g,'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
- const a=JSON.parse(raw); if(!a||typeof a!=='object'||Array.isArray(a))throw Error('invalid object');
+ let a;try{a=JSON.parse(raw)}catch{const start=raw.indexOf('{'),end=raw.lastIndexOf('}');if(start<0||end<=start)throw Error('invalid JSON');a=JSON.parse(raw.slice(start,end+1));} if(!a||typeof a!=='object'||Array.isArray(a))throw Error('invalid object');
  const tasks=t=>Array.isArray(t)&&t.length>0&&t.every(x=>typeof x?.title==='string'&&x.title.trim()&&Number.isFinite(x.min)&&x.min>0);
  if(mode==='mentor'&&(typeof a.message!=='string'||!a.message.trim()||(force&&!a.plan)||(a.plan&&(!tasks(a.plan.tasks)||typeof a.plan.goal!=='string'||!a.plan.goal.trim()||!Array.isArray(a.plan.stages)||!a.plan.stages.length))))throw Error('invalid mentor');
  if(mode==='daily'&&!tasks(a.tasks))throw Error('invalid tasks');
