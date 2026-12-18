@@ -335,3 +335,44 @@ test('Знакомство: при малом бюджете выбираетс�
  assert.equal(f.mock.callCount(),1);
  assert.equal(JSON.parse(f.mock.calls[0].arguments[1].body).max_tokens,4096);
 });
+
+test('Android — одноразовый вход, общий профиль, запрет платежей и отзыв', async()=>{
+ mockFetch();
+ const env=mkEnv(),id=12305, initData=sign(id);
+ const command=text=>handleUpdate(env,{message:{chat:{type:'private',id},from:{id},text}},'https://x');
+ const issue=async()=>{await command('/android');return calls.at(-1).body.reply_markup.inline_keyboard[0][0].copy_text.text};
+ const login=code=>post(env,'/api/android/login',{code});
+ const old=await issue(), code=await issue();
+ assert.equal((await login(old)).status,401);
+ const results=await Promise.all([login(code),login(code)]);
+ assert.deepEqual(results.map(r=>r.status).sort(),[200,401]);
+ const {session:mobileSession}=await results.find(r=>r.ok).json();
+ const call=(path,data={})=>post(env,'/api/'+path,{mobileSession,...data});
+ assert.equal((await call('admin-web')).status,403);
+ assert.equal((await call('sub',{action:'invoice'})).status,403);
+ assert.equal((await call('erase')).status,403);
+ const data=JSON.stringify({tasks:[],done:{},name:'Тест'});
+ assert.equal((await call('state',{rev:0,data})).status,200);
+ assert.equal((await (await post(env,'/api/state',{initData,rev:0})).json()).data,data);
+ assert.equal((await call('mentor',{turns:[{role:'user',content:'Дом'}]})).status,200);
+ await env.LIMITS.put('blocked:'+id,'1');
+ assert.equal((await call('state')).status,403);
+ await env.LIMITS.put('blocked:'+id,'');
+ const pending=await issue();
+ await command('/android_off');
+ assert.equal((await login(pending)).status,401);
+ assert.equal((await call('state')).status,401);
+ const next={mobileSession:(await (await login(await issue())).json()).session};
+ assert.equal((await call('android/logout',next)).status,200);
+ assert.equal((await call('state',next)).status,401);
+});
+
+test('Наставник — план без этапов при небольшом остатке бюджета',async t=>{
+ const env=mkEnv({AI_FREE_MICRO_BYN:200});
+ const fn=t.mock.method(globalThis,'fetch',async()=>Response.json({choices:[{message:{content:JSON.stringify({goal:'Дом',tasks:[{title:'Помыть пол',min:10}]})}}]}));
+ const r=await post(env,'/api/mentor',{initData:sign(12306),turns:[{role:'user',content:'Уборка'}]});
+ assert.equal(r.status,200);
+ assert.equal(fn.mock.callCount(),1);
+ assert.equal(JSON.parse(fn.mock.calls[0].arguments[1].body).max_tokens,2400);
+ assert.deepEqual(JSON.parse((await r.json()).text).plan.stages[0].steps,['Помыть пол']);
+});

@@ -1,0 +1,31 @@
+plugins {
+    id 'com.android.application' version '8.13.0'
+}
+
+android {
+    namespace 'app.sozvezdie.mobile'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'app.sozvezdie.mobile'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0'
+    }
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/web')
+}
+
+tasks.register('bundlePlanner', Sync) {
+    into layout.buildDirectory.dir('generated/web')
+    from('../../public') {
+        include 'index.html', 'fflate.js', 'fflate.LICENSE'
+        filter { line ->
+            if (line.contains('https://telegram.org/js/')) return '<script src="/mobile.js"></script>'
+            if (line.contains('https://fonts.googleapis.com')) return null
+            return line
+        }
+        filteringCharset = 'UTF-8'
+    }
+    from('../web')
+}
+tasks.named('preBuild') { dependsOn 'bundlePlanner' }

@@ -22,7 +22,7 @@ export function decode(text,mode,force){
  const raw=String(text||'').replace(/<think>[\s\S]*?<\/think>/g,'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
  let a;try{a=JSON.parse(raw)}catch{const start=raw.indexOf('{'),end=raw.lastIndexOf('}');if(start>=0&&end>start){try{a=JSON.parse(raw.slice(start,end+1));}catch{}}if(!a){if(mode==='mentor'&&!force&&raw.length>=12&&!/^[{[<]/.test(raw))return {message:raw.slice(0,1500),options:[],plan:null};throw Error('invalid JSON');}} if(!a||typeof a!=='object'||Array.isArray(a))throw Error('invalid object');
  if(mode==='mentor'){
-  if(!a.plan && Array.isArray(a.tasks) && Array.isArray(a.stages) && a.goal){
+  if(!a.plan && Array.isArray(a.tasks) && a.goal){
    const {message,options,...plan}=a;
    a={message,options,plan};
   }
@@ -30,6 +30,10 @@ export function decode(text,mode,force){
    if(Array.isArray(a.plan.stages)){
     a.plan.stages=a.plan.stages.map(x=>typeof x==='string'?{title:x,days:1,steps:[]}:x)
       .filter(x=>typeof x?.title==='string' && x.title.trim());
+   }
+   if(Array.isArray(a.plan.tasks)&&a.plan.tasks.length&&typeof a.plan.goal==='string'){
+    if(!Array.isArray(a.plan.stages)||!a.plan.stages.length)
+     a.plan.stages=[{title:a.plan.goal,days:1,steps:a.plan.tasks.map(t=>t?.title).filter(t=>typeof t==='string').slice(0,5)}];
    }
    if(typeof a.message!=='string'||!a.message.trim())a.message='Вот твой план на сегодня.';
   }

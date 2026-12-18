@@ -1,3 +1,4 @@
+import {exchange,deviceUser,disconnect} from './mobile-auth.js';
 import {adminGate,audit,acquire,validState} from './security.js';
 import { recordAI } from './admin-business.js';
 import { adminWeb } from './admin-web.js';
@@ -45,7 +46,7 @@ function limited(id, name, max, windowMs = 60_000) {
   if (hits.size > 5000) for (const [key, v] of hits) if (!v.length || now - v[v.length - 1] > 3_600_000) hits.delete(key);
   if(hits.size>10000)hits.delete(hits.keys().next().value);return over;
 }
-const LIMITS_PER_MIN = { '/api/admin': 5, '/api/admin-web': 60, '/api/state': 60, '/api/mentor': 20, '/api/sub': 20, '/api/sync': 30, '/api/test': 5, '/api/export': 3, '/api/erase': 3 };
+const LIMITS_PER_MIN = { '/api/android/login':10, '/api/android/logout':10, '/api/admin': 5, '/api/admin-web': 60, '/api/state': 60, '/api/mentor': 20, '/api/sub': 20, '/api/sync': 30, '/api/test': 5, '/api/export': 3, '/api/erase': 3 };
 
 const localNow = (tz, now) => {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -110,7 +111,17 @@ export default {
     let body;
     try { body = await request.json(); } catch { return fail(400); }
     if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400);
-    const user = await checkUser(String(body.initData || ''), env.BOT_TOKEN);
+    if(pathname==='/api/android/login'){
+      if(!env.LIMITS)return fail(500);
+      const id=String(body.code||'').split('.')[0];
+      if(env.ALLOWED_IDS&&!env.ALLOWED_IDS.split(',').map(x=>x.trim()).includes(id))return fail(401);
+      const login=await exchange(env,body.code);
+      return login?Response.json(login,{headers:{'Cache-Control':'no-store'}}):fail(401);
+    }
+    const mobile=body.mobileSession!==undefined;
+    if(pathname==='/api/android/logout'&&!mobile)return fail(401);
+    if(mobile&&(!['/api/android/logout','/api/state','/api/sub','/api/mentor'].includes(pathname)||body.action))return fail(403);
+    const user = mobile?await deviceUser(env,body.mobileSession):await checkUser(String(body.initData || ''), env.BOT_TOKEN);
     if (!user) return fail(401);
     // Необязательный белый список: ALLOWED_IDS=123,456
     if (env.ALLOWED_IDS && !env.ALLOWED_IDS.split(',').map(x => x.trim()).includes(String(user.id))) return fail(403);
@@ -118,6 +129,7 @@ export default {
     if (!env.LIMITS) return fail(500);
     if (limited(user.id, pathname, LIMITS_PER_MIN[pathname], pathname === '/api/export' || pathname === '/api/erase' ? 3_600_000 : 60_000)) return fail(429);
 
+    if(pathname==='/api/android/logout'){disconnect(env,user.id,body.mobileSession);return Response.json({ok:true});}
     if(pathname==='/api/admin-web'){if(!String(env.ADMIN_ID||'').split(',').map(x=>x.trim()).includes(String(user.id))){await audit(env,String(user.id),'admin_denied');return fail(403);}const gate=await adminGate(env,String(user.id),body);if(gate)return gate;return adminWeb(env,String(user.id),body);}
     if(pathname==='/api/admin'){if(!String(env.ADMIN_ID||'').split(',').map(x=>x.trim()).includes(String(user.id)))return fail(403);return fail(403);}
     if(await env.LIMITS.get('blocked:'+user.id))return fail(403);
@@ -145,6 +157,7 @@ export default {
     if (pathname === '/api/erase') {
       if (body.confirm !== true) return fail(400);
       // Платёжные записи остаются: они нужны для возвратов и учёта.
+      disconnect(env,user.id);
       await env.LIMITS.put(`erased:${user.id}`,String(Date.now()));
       for(const type of ['lead','registration']) await env.LIMITS.delete('owner-event:'+user.id+':'+type);
       await env.LIMITS.delete('lead:'+user.id);
@@ -226,15 +239,17 @@ export default {
     const receipt = {costFactor: Math.ceil(payload.max_tokens/1200)};
     let refusal = await takeQuota(env, user.id, receipt);
     // Если увеличенный резерв не помещается, пробуем прежний лимит до вызова провайдера.
-    if (intro && refusal === 'budget') {
-      payload.max_tokens = 4096;
+    for(const limit of [4096,2400,1200]){
+      if(mode!=='mentor'||refusal!=='budget')break;
+      if(limit>=payload.max_tokens)continue;
+      payload.max_tokens=limit;
       receipt.costFactor = Math.ceil(payload.max_tokens/1200);
       refusal = await takeQuota(env, user.id, receipt);
     }
     if (refusal === 'budget' || refusal === 'global') {
       await recordAI(env,{mode,intro,success:false,reason:refusal,ms:0});
     }
-    if (refusal) {console.log('AI refused',refusal);const entitlement=['free_limit','pro_limit'].includes(refusal);return Response.json({error:entitlement?refusal:'unavailable',quota:await status(env,user.id)}, {status:refusal==='free_limit'?402:entitlement?429:503});}
+    if (refusal) {console.log('AI refused',refusal);const entitlement=['free_limit','pro_limit'].includes(refusal);return Response.json({error:entitlement?refusal:'unavailable',reason:refusal,quota:await status(env,user.id)}, {status:refusal==='free_limit'?402:entitlement?429:503});}
     let success=false, reason='upstream_error', telemetry={};
     const started=Date.now();
     console.log('AI start',mode,'roles='+messages.map(m=>m.role).join(','),'force='+force);
@@ -259,7 +274,7 @@ export default {
       if(reason==='invalid_json' && telemetry.finish==='length')reason='token_limit';
       console.log('AI failure',mode,reason,e?.name||'Error',e?.message==='invalid mentor'?'invalid mentor':e?.message==='invalid JSON'?'invalid JSON':'');
     } finally {if(!success)restoreQuota(env,receipt); await recordAI(env,{mode,intro,maxTokens:payload.max_tokens,success,reason:success?null:reason,ms:Date.now()-started,...telemetry});}
-    return Response.json({error:'unavailable',quota:await status(env,user.id)},{status:502});
+    return Response.json({error:'unavailable',reason,quota:await status(env,user.id)},{status:502});
     } finally {release();}
   },
 };

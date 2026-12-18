@@ -1,3 +1,4 @@
+import {issueCode,disconnect} from './mobile-auth.js';
 import { recordStart } from './notifications.js';
 import {audit} from './security.js';
 import { tariffs, redeem } from './admin-business.js';
@@ -230,6 +231,19 @@ export async function handleUpdate(env, u, publicUrl) {
   if(cmd==='/start') recordStart(env,msg.from,args[0]);
   if(cmd==='/promo' && msg.chat.type==='private')return tg(env,'sendMessage',{chat_id:msg.chat.id,text:await redeem(env,String(msg.from.id),args[0])?'Промокод активирован. Запросы добавлены.':'Промокод недоступен.'});
   const reply = (text, extra) => tg(env, 'sendMessage', { chat_id: msg.chat.id, text, ...extra });
+  if(cmd==='/android'||cmd==='/android_off'){
+    const id=String(msg.from?.id);
+    if(!/^\d+$/.test(id)||String(msg.chat.id)!==id)return;
+    if(cmd==='/android_off'){
+      disconnect(env,id);
+      return reply('Доступ Android отозван. Код входа отменён.');
+    }
+    if(env.ALLOWED_IDS&&!env.ALLOWED_IDS.split(',').map(x=>x.trim()).includes(id))return reply('Вход недоступен.');
+    const code=issueCode(env,id);
+    if(!code)return reply('Вход недоступен.');
+    return reply(`Код входа в Созвездие на Android действует 5 минут. Никому его не отправляй.\n\n${code}\n\nВставь код в приложение. Новый вход отключит предыдущий телефон. Для отзыва доступа отправь /android_off.`,
+      {protect_content:true,reply_markup:{inline_keyboard:[[{text:'Скопировать код',copy_text:{text:code}}]]}});
+  }
   const open = publicUrl && { reply_markup: { inline_keyboard: [[{ text: 'Открыть приложение', web_app: { url: publicUrl } }]] } };
   const link = path => (publicUrl ? `${publicUrl}${path}` : '(нет адреса сервера)');
 

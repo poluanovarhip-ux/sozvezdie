@@ -10,3 +10,12 @@
 *.[mM]2[tT][sS]
 *.[wW][mM][vV]
 *.3[gG][pP]
+
+# Local Android builds and signing
+mobile/**/build/
+mobile/.gradle/
+mobile/local.properties
+*.jks
+*.keystore
+*.apk
+*.aab

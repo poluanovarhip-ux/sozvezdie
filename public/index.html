@@ -101,7 +101,9 @@ function fresh(demo){
  const s={demo,v2:1,v4:1,goals:[],planned:{},name:'',chat:[],tasks:(demo?TASKS:[]).map((t,i)=>({id:i+1,title:t[0],s:t[1],min:t[2],xp:t[3]})),done:{},start:key(demo?-37:0)};
  if(demo)for(let o=-37;o<0;o++){s.done[key(o)]=s.tasks.filter((t,i)=>(o*o+i*5)%7<(t.s=='love'?1:5)).map(t=>({id:t.id,s:t.s,xp:t.xp}))}
  return s}
-const storageKey='szv1:'+ (window.Telegram?.WebApp?.initDataUnsafe?.user?.id||'offline');
+const android=window.SozAndroid;
+const clientSession=android?.session||window.Telegram?.WebApp?.initData;
+const storageKey='szv1:'+ (android?.id||window.Telegram?.WebApp?.initDataUnsafe?.user?.id||'offline');
 let st;try{st=JSON.parse(localStorage.getItem(storageKey))}catch(e){}
 if(!st||!st.tasks)st=fresh(false);
 if(st.demo&&!st.v2){const o=st;st=fresh(false);st.name=o.name;st.rem=o.rem}
@@ -170,7 +172,7 @@ function bindCanvas(){cv=document.getElementById('core');if(!cv)return;let l=nul
  draw()}
 /* напоминания: сервер должен знать время и что ещё не сделано */
 const snap=v=>{if(!v)return'';const[h,m]=v.split(':').map(Number),x=Math.round((h*60+m)/15)*15%1440;return String(Math.floor(x/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0')};
-const api=(path,data)=>fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:window.Telegram.WebApp.initData,...data})});
+const api=(path,data)=>android?android.request(path,data):fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:window.Telegram.WebApp.initData,...data})});
 const note=t=>{remMsg=t;const e=document.getElementById('remmsg');if(e)e.textContent=t};
 async function sync(){
  if(!window.Telegram?.WebApp?.initData||!st.rem)return;
@@ -193,6 +195,7 @@ let editingTask=null,editingOp=null,historyLimit=15,historyType='all';
 const timerKey=storageKey+'_focus';
 function storeTimer(){
  if(timer&&(!st.tasks.some(t=>t.id===timer.id)||log(key()).some(t=>t.id===timer.id)))timer=null;
+ android?.timer(timer&&timer.left==null&&!timer.notified?timer.end:0);
  try{if(timer)localStorage.setItem(timerKey,JSON.stringify(timer));else localStorage.removeItem(timerKey)}catch{}
 }
 let tab='today',range=7,timer=null,flash='';
@@ -200,17 +203,17 @@ try{timer=JSON.parse(localStorage.getItem(timerKey));if(!Number.isFinite(timer?.
 /* ИИ-наставник: интервью → план задач */
 let sample=null,aiState='wait',busy=false,aiErr='',skip=[];
 const tg=window.Telegram?.WebApp;
-if(tg?.initData){tg.ready();tg.expand();try{tg.setHeaderColor('#090b12');tg.setBackgroundColor('#090b12');tg.disableVerticalSwipes()}catch(e){}
+if(clientSession){if(tg){tg.ready();tg.expand();try{tg.setHeaderColor('#090b12');tg.setBackgroundColor('#090b12');tg.disableVerticalSwipes()}catch(e){}}
  sample={json:async (turns,opts={})=>{
-  const res=await fetch('/api/mentor',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:tg.initData,turns,mode:opts.mode||'mentor',context:opts.context,requestId:crypto.randomUUID()})});
-  if(!res.ok){const err=await res.json().catch(()=>({}));if(err.quota)sub=err.quota;else loadSub();throw{code:err.error||(res.status==429?'rate_limited':res.status==402?'free_limit':'unavailable')}};
+  const res=await api('/api/mentor',{turns,mode:opts.mode||'mentor',context:opts.context,requestId:crypto.randomUUID()});
+  if(!res.ok){const err=await res.json().catch(()=>({}));if(err.quota)sub=err.quota;else loadSub();throw{code:err.reason||err.error||(res.status===401?'expired':res.status===403?'denied':null)||(res.status==429?'rate_limited':res.status==402?'free_limit':'unavailable')}};
   const data=await res.json();if(data.quota)sub=data.quota;
   const t=data.text||'';return JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1))}};aiState='ok'}
 else aiState='off';
 /* подписка за звёзды Telegram */
 let sub=null,subMsg='',subBusy=false,needPay=false,delMsg='',delSure=false;
 async function loadSub(){
- if(!tg?.initData)return;
+ if(!clientSession)return;
  try{const r=await api('/api/sub',{});if(!r.ok)return;sub=await r.json();if(sub.pro)needPay=false;
   if((tab=='me'||tab=='ai'||tab=='intro')&&!subBusy&&!document.activeElement?.matches?.('input,textarea'))render()}catch(e){}}
 async function buy(count){
@@ -231,6 +234,7 @@ async function buy(count){
 const dateRu=ms=>new Date(ms).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});
 const legal=()=>'<span class="mute">Оплачивая, ты принимаешь <button class="lnk" data-link="/terms">Условия</button> и <button class="lnk" data-link="/privacy">Политику конфиденциальности</button>.</span>';
 function subCard(){
+ if(android)return sub?`<section class="card">Осталось запросов к наставнику — ${Number(sub.left)||0}</section>`:'';
  if(!tg?.initData)return'';
  if(!sub)return'<section class="card"><h2>Созвездие Плюс</h2><span class="mute">Загружаю…</span></section>';
  return sub.pro
@@ -238,6 +242,7 @@ function subCard(){
   :`<section class="card" style="border-color:var(--acc)"><span class="cap">Созвездие Плюс</span><h2>Больше разговоров с наставником</h2><span class="mute">Бесплатно доступно ${sub.limit} запросов к ИИ в календарный месяц, в этом месяце осталось ${sub.left}. С Плюсом лимит заметно больше. Подписка продлевается каждые 30 дней, отменить можно в любой момент.</span><button class="pri" data-buy ${subBusy?'disabled':''}>Оформить за ⭐ ${sub.price} в месяц</button>${legal()}<span class="mute" role="status">${esc(subMsg)}</span></section>`}
 function paywall(){
  if(!needPay||(sub&&sub.pro))return'';
+ if(android)return '<section class="card">Бесплатные запросы на этот месяц закончились.</section>';
  return`<section class="card" style="border-color:var(--acc)" role="alert"><h2>Бесплатные запросы на этот месяц закончились</h2><span class="mute">В начале следующего месяца они обновятся. Или оформи Плюс и продолжай разговор прямо сейчас.</span><button class="pri" data-buy ${subBusy?'disabled':''}>Оформить за ⭐ ${sub?sub.price:''} в месяц</button>${legal()}<span class="mute" role="status">${esc(subMsg)}</span></section>`}
 loadSub();addEventListener('focus',loadSub);
 const FIRST={message:'Расскажи, чего ты хочешь достичь в итоге. Я разобью это на этапы и маленькие подцели.',options:['Тело и здоровье','Деньги и карьеру','Знания и навыки','Дисциплину','Отношения']};
@@ -266,7 +271,13 @@ async function ask(){
   if(chat!==st.chat)aiErr='';
   else if(['not_granted','sampling_disabled','not_declared','capability_disabled','capability_removed'].includes(e?.code)){sample=null;aiState='off'}
   else if(e?.code=='free_limit'){needPay=true;aiErr='';loadSub()}
-  else aiErr=e?.code==='pro_limit'?'Запросы на этот месяц закончились.':e?.code==='rate_limited'?'Попробуй немного позже.':'Ответ не пришёл. Твоё сообщение осталось в чате. Можно повторить запрос.'}
+  else aiErr=({
+   pro_limit:'Запросы на этот месяц закончились.',rate_limited:'Слишком много запросов. Подожди минуту.',
+   expired:'Сеанс истёк. Открой приложение заново.',denied:'Для этого аккаунта доступ закрыт.',
+   budget:'Достигнут лимит расходов на ИИ. Повтор сейчас не поможет.',global:'Месячный лимит сервиса исчерпан.',
+   timeout:'Наставник не успел ответить. Запрос не списан.',token_limit:'Ответ оборвался. Попробуй попросить короткий план.',
+   invalid_json:'Наставник прислал неполный ответ. Запрос не списан.',upstream_http:'Сервис ИИ отклонил запрос. Попробуй позже.'
+  })[e?.code]||'Связь с наставником прервалась. Сообщение сохранено.'}
  busy=false;render();
  if(tab==='intro'&&st.plan&&!introMore)scrollTo(0,0);
  else document.getElementById('end')?.scrollIntoView({block:'nearest'})}
@@ -345,7 +356,7 @@ function roadCard(){
  return goals().map(g=>`<section class="card"><h2>${esc(g.goal)}</h2>${g.stages.map((x,i)=>{const past=g.finished||i<g.stage;return`<div class="task" style="--c:var(--acc)"><button class="chk" tabindex="-1" style="${past?'background:var(--acc);color:var(--ink)':i>g.stage?'border-color:var(--line)':''}">${past?'✓':i+1}</button><div><b>${esc(x.title)}</b><div class="mute">${g.manual?x.steps.length+' шагов':esc(x.result)+' · '+x.days+' дн.'}</div>${(x.steps||[]).map(p=>`<div class="mute">${p.done?'✓':'•'} ${esc(p.t)}</div>`).join('')}</div></div>`}).join('')}<button data-delaim="${g.id}">Убрать цель</button></section>`).join('')}
 
 /* один аккаунт на всех устройствах: копия данных лежит на сервере */
-const cloudOn=!!window.Telegram?.WebApp?.initData;
+const cloudOn=!!clientSession;
 let syncReady=false,syncRev=0,dirty=false,lastData='',pushT,chain=Promise.resolve(),needRender=false,syncMsg='';
 try{syncRev=+localStorage.getItem(storageKey+'_rev')||0;dirty=!!localStorage.getItem(storageKey+'_dirty')}catch(e){}
 const mark_=()=>{try{localStorage.setItem(storageKey+'_rev',syncRev);dirty?localStorage.setItem(storageKey+'_dirty','1'):localStorage.removeItem(storageKey+'_dirty')}catch(e){}};
@@ -368,7 +379,7 @@ function merge(server,local){
  const ops=local.fin?.ops||[];if(ops.length){out.fin=out.fin||local.fin;out.fin.ops=[...out.fin.ops,...ops.filter(x=>!out.fin.ops.some(y=>y.id==x.id))]}
  return out}
 async function call(body){
- const res=await fetch('/api/state',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:window.Telegram.WebApp.initData,...body})});
+ const res=await api('/api/state',body);
  if(res.status==401){syncMsg='Сессия устарела. Закрой и открой приложение.';throw 0}
  if(!res.ok&&res.status!=409)throw 0;
  return{conflict:res.status==409,...await res.json()}}
@@ -384,7 +395,7 @@ async function doPull(){
  const r=await call({rev:syncRev});
  if(r.erased){st=fresh(false);keep();syncReady=false;syncMsg="Аккаунт удалён";redraw();return;}
  if(r.owner&&!hasData(st)&&!r.erased&&(!r.data||!hasData(JSON.parse(r.data)))){
-  const uid=String(tg.initDataUnsafe?.user?.id||'');
+  const uid=String(tg?.initDataUnsafe?.user?.id||'');
   const flag=storageKey+'_legacy_checked';
   try{if(uid&&!localStorage.getItem(flag)){
     const candidates=[storageKey+'_backup','szv1','szv1_backup'];
@@ -625,7 +636,7 @@ function sphereCard(){
  ${S.length<10?'<form id="sphere"><input id="sname" placeholder="Например: творчество" required maxlength="20"><button>Добавить сферу</button></form>':'<span class="mute">Десять сфер это максимум.</span>'}</section>`}
 
 /* знакомство при первом входе */
-const needIntro=()=>!st.introDone;
+const needIntro=()=>!st.introDone&&(!android||!!clientSession);
 const first=()=>st.introDone?FIRST:{message:'Что хочешь успеть или изменить? Напиши цель своими словами. Если знаешь, сколько времени есть сегодня, добавь и это.',options:['Успевать дела по дому','Читать каждый день','Больше двигаться','Начать своё дело']};
 
 /* сводка для профиля */
@@ -642,7 +653,7 @@ function profile(){
 let introGo=false,introMore=false;
 function starterPlan(){
  const goal=st.chat.filter(m=>m.role==='user').at(-1)?.content?.trim().slice(0,140);
- if(!goal||busy||st.introDone)return;
+ if(!goal||busy||st.plan)return;
  const home=/по дому|домашн|уборк|порядок дома/i.test(goal);
  const steps=home?['Выписать дела по дому на сегодня','Выбрать одно срочное дело и начать его','Назначить время для оставшихся дел']:
   ['Записать, какой результат нужен сегодня','Сделать самый простой шаг к цели','Отметить результат и выбрать следующий шаг'];
@@ -674,17 +685,18 @@ function introView(){
  <form id="chatf"><textarea id="msg" rows="2" enterkeyhint="enter" wrap="soft" placeholder="Напиши своими словами" maxlength="500" autocomplete="off" aria-label="Сообщение" ${off?'disabled':''}></textarea><button class="pri" ${off||busy?'disabled':''}>Отправить</button></form>
  ${st.plan&&introMore?'<button data-result>Вернуться к подбору</button>':''}<span class="mute" id="end">Отвечает ИИ, он может ошибаться.</span></div>`}
 function mentor(){
+ if(android&&!clientSession)return '<h1>Наставник</h1><section class="card"><h2>С какой цели начнём?</h2><span class="mute">Войди через Telegram, чтобы ИИ разбил цель на задачи и сохранил план на всех устройствах.</span><button class="pri" data-login>Войти через Telegram</button></section>';
  const msgs=[{role:'assistant',content:JSON.stringify(first())},...st.chat];
  const last=st.chat.length?st.chat[st.chat.length-1]:msgs[0];
  const bubbles=msgs.map(m=>{if(m.role=='user')return`<div class="say me">${esc(m.content)}</div>`;let a={};try{a=JSON.parse(m.content)}catch(e){}return`<div class="say">${esc(a.message||'')}</div>`}).join('');
  let opts=[];if(!busy&&last.role=='assistant')try{opts=JSON.parse(last.content).options||[]}catch(e){}
  const off=aiState!='ok';
- const plan=st.plan&&!busy?`<section class="card" style="border-color:var(--acc)"><h2>Твой план</h2><span class="mute">${esc(st.plan.goal)}</span>${(st.plan.stages||[]).map((x,i)=>`<div class="mute">${i+1}. ${esc(x.title)} · ${x.days} дн.</div>`).join('')}${st.plan.tasks.map((t,i)=>`<label class="task" style="--c:${sColor(t.s)}"><input type="checkbox" data-pick="${i}" ${skip.includes(i)?'':'checked'}><div><b>${esc(t.title)}</b><div class="mute">${esc(sName(t.s))} · ${t.min} мин · +${xpFor(t.min)} XP</div><div class="mute">${esc(t.why||'')}</div></div></label>`).join('')}
+ const plan=st.plan&&!busy?`<section class="card" style="border-color:var(--acc)"><h2>${st.plan.starter?'Шаблон без ИИ':'Твой план'}</h2><span class="mute">${esc(st.plan.goal)}</span>${(st.plan.stages||[]).map((x,i)=>`<div class="mute">${i+1}. ${esc(x.title)} · ${x.days} дн.</div>`).join('')}${st.plan.tasks.map((t,i)=>`<label class="task" style="--c:${sColor(t.s)}"><input type="checkbox" data-pick="${i}" ${skip.includes(i)?'':'checked'}><div><b>${esc(t.title)}</b><div class="mute">${esc(sName(t.s))} · ${t.min} мин · +${xpFor(t.min)} XP</div><div class="mute">${esc(t.why||'')}</div></div></label>`).join('')}
   ${st.demo?'<button class="pri" data-take="1">Начать с этим планом</button><span class="mute">Демо-задачи и демо-история уберутся.</span>':'<button class="pri" data-take="1">Заменить мои задачи</button><button data-take="0">Добавить к текущим</button><span class="mute">Опыт и история сохранятся.</span>'}</section>`:'';
  return`<div class="row"><h1>Наставник</h1>${st.chat.length?'<button data-again>Заново</button>':''}</div>
  ${aiState=='off'?'<section class="card"><b>ИИ здесь недоступен</b><span class="mute">Открой приложение через бота в Telegram. Задачи можно добавлять вручную на экране «Сегодня».</span></section>':''}
  <section class="card" aria-live="polite">${bubbles}${busy?'<div class="say mute">Думаю…</div>':''}
- ${paywall()}${aiErr?`<span class="mute" style="color:var(--body)">${aiErr}</span>`:''}${!busy&&!off&&last.role=='user'&&!needPay?'<button data-retry>Повторить</button>':''}
+ ${paywall()}${aiErr?`<span class="mute" style="color:var(--body)">${aiErr}</span>`:''}${!busy&&!off&&last.role=='user'&&!needPay?'<button data-retry>Повторить</button>'+(aiErr&&!st.plan?'<button data-starter>Начать с шаблона на 15 минут без ИИ</button>':''):''}
  ${opts.length&&!off?`<div class="chips">${opts.map(o=>`<button data-say="${esc(o)}">${esc(o)}</button>`).join('')}</div>`:''}
  <form id="chatf"><textarea id="msg" rows="2" enterkeyhint="enter" wrap="soft" placeholder="Напиши ответ" maxlength="500" autocomplete="off" aria-label="Сообщение наставнику" ${off?'disabled':''}></textarea><button class="pri" ${off||busy?'disabled':''}>Отправить</button></form>
  <span class="mute" id="end">Ответы пишет ИИ и может ошибаться.</span></section>${plan}`}
@@ -728,10 +740,10 @@ core(){
  <label for="pv">Примерить будущее: <b id="pvl">${preview?'стадия '+preview+' из 7':'как сейчас'}</b></label><input id="pv" type="range" min="0" max="7" value="${preview}">
  <div class="row mute" style="flex-wrap:wrap;justify-content:flex-start">${S.map(([k,n])=>`<span style="color:var(--${k})">● ${n}</span>`).join('')}</div></section>`},
 me(){
- return`<h1>Профиль</h1>
+ return`<h1>Профиль</h1>${android?android.profile():''}
  <section class="card hero"><span class="cap">Уровень ${lvl()} · ${total()} XP</span><h2>${esc(st.name||'Твой профиль')}</h2>${st.about?`<span class="mute">${esc(st.about)}</span>`:'<button data-intro class="pri">Познакомиться с наставником</button>'}<label for="name" class="mute">Как тебя зовут</label><input id="name" value="${esc(st.name)}" maxlength="30"></section>
  <div class="stats">${profile().map(([l,v])=>`<div class="card"><span class="mute">${l}</span><b class="num">${esc(v)}</b></div>`).join('')}</div>
- ${subCard()}${sub?.admin?`<button data-admin>Панель администратора</button><pre id="admin-report" style="white-space:pre-wrap"></pre>`:''}${sub?.packages?`<section class="card"><h2>Дополнительные запросы</h2>${sub.packages.map(p=>`<button data-pack="${p.count}" ${subBusy?'disabled':''}>${p.count} запросов · ${p.price} ⭐</button>`).join('')}</section>`:''}
+ ${subCard()}${!android&&sub?.admin?`<button data-admin>Панель администратора</button><pre id="admin-report" style="white-space:pre-wrap"></pre>`:''}${!android&&sub?.packages?`<section class="card"><h2>Дополнительные запросы</h2>${sub.packages.map(p=>`<button data-pack="${p.count}" ${subBusy?'disabled':''}>${p.count} запросов · ${p.price} ⭐</button>`).join('')}</section>`:''}
  ${remind()}
  <details class="card" ${flash?'open':''}><summary class="mute">Дополнительные настройки</summary><div class="extra"><button data-intro>Пройти знакомство заново</button><button data-reset="1">${flash=='1'?'Заменить мои данные на демо? Нажми ещё раз':'Демо-данные'}</button><button data-reset="0" style="color:var(--body)">${flash=='0'?'Точно стереть всё? Нажми ещё раз':'Стереть все данные'}</button>${tg?.initData?`<button data-export>Прислать мои данные в чат</button><button data-erase style="color:var(--body)">${delSure?'Точно удалить аккаунт и все данные? Нажми ещё раз':'Удалить аккаунт и данные'}</button><span class="mute" role="status">${esc(delMsg)}</span><span class="mute"><button class="lnk" data-link="/terms">Условия</button> · <button class="lnk" data-link="/privacy">Конфиденциальность</button></span>`:''}<span class="mute">${cloudOn?syncMsg||'Данные синхронизируются между твоими устройствами через сервер приложения.':'Данные хранятся только на этом устройстве.'}</span></div></details>`}};
 const clock=()=>{const s=Math.max(0,Math.ceil((timer.left??(timer.end-Date.now()))/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -755,6 +767,8 @@ function render(){
  const field=document.getElementById('msg');if(field){field.value=chatDraft;sizeComposer(field);if(focused&&!field.disabled){field.focus({preventScroll:true});field.setSelectionRange(...selection)}}
  bindCanvas()}
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(android&&('login' in d||(!clientSession&&'intro' in d))){android.open();return}
+ if(android&&'logout' in d){android.logout();return}
  if(d.tab){editingTask=editingOp=null;tab=d.tab;flash='';preview=0;scrollTo(0,0)}
  else if(d.t){const t=st.tasks.find(x=>x.id==d.t),k=key(),l=log(k);st.done[k]=l.some(x=>x.id==t.id)?l.filter(x=>x.id!=t.id):[...l,{id:t.id,s:t.s,xp:t.xp,title:t.title,ai:t.ai}];if(timer&&timer.id==t.id)timer=null}
  else if('pause' in d&&timer){
