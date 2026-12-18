@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    <application android:allowBackup="false" android:label="Созвездие" android:icon="@drawable/star"
+    <application android:allowBackup="false" android:label="Созвездие" android:icon="@mipmap/launcher" android:roundIcon="@mipmap/launcher"
         android:theme="@style/PlannerTheme" android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize">

@@ -1,0 +1,78 @@
+:root {
+  --acc:#efd29a; --mute:#b0b4c6; --fg:#faf7ef;
+  --line:#b5c5fc24; --card:#141824; --track:#2a3040;
+  --glow:radial-gradient(ellipse at 50% 50%,#eac18230,transparent 58%);
+  --dust:radial-gradient(1px 1px at 14% 20%,#fff5cf,transparent),
+    radial-gradient(1.5px 1.5px at 81% 32%,#e2cb91,transparent),
+    radial-gradient(1px 1px at 51% 3%,#fff9,transparent),
+    radial-gradient(1.5px 1.5px at 40% 74%,#c7d7ff99,transparent),
+    radial-gradient(1px 1px at 94% 91%,#f8e9be,transparent);
+}
+body {background:radial-gradient(120% 490px at 15% 0,#1b233b,transparent),var(--bg)}
+main {gap:16px}
+h1 {letter-spacing:-.035em;font-weight:700}
+.card {background:linear-gradient(140deg,#ffffff06,transparent 68%),var(--card);border-radius:22px}
+.hero {background:radial-gradient(115% 100% at 75% 0,#252d48,transparent),#10131e;border-color:#edcd8b40}
+.focus {background:linear-gradient(125deg,#2c2930,#151929);border-color:#edcd8b55}
+.cap {letter-spacing:.13em}
+.pri {background:linear-gradient(110deg,#f9e6bb,#d9b477);color:#241b0b;box-shadow:0 6px 24px -11px #dca35bd1}
+header.row>div {padding-left:48px;position:relative;flex:1}
+header.row>div:before,main>h1:first-child:before,.intro>.cap:before {
+  content:"";background:url(/logo.svg) center/contain no-repeat;display:inline-block;
+  vertical-align:middle;width:38px;height:38px;margin-right:8px;
+}
+header.row>div:before {position:absolute;left:-4px;top:50%;transform:translateY(-50%);width:46px;height:46px}
+header .mute:first-letter {text-transform:uppercase}
+nav {border-radius:24px;background:#111522f5;box-shadow:0 8px 26px #0008}
+nav button[aria-current=page] {background:linear-gradient(#f2cc8626,#dbb5790e);border-radius:17px}
+nav button[aria-current=page] svg {filter:drop-shadow(0 1px 5px #ffdb8d66)}
+canvas#core {background-image:var(--dust);background-size:139px 111px}
+canvas#core.first-light {
+  background-image:url(/logo.svg),var(--glow),var(--dust);
+  background-repeat:no-repeat,no-repeat,repeat,repeat,repeat,repeat,repeat;
+  background-size:auto 78%,100% 100%,133px 117px,153px 94px,102px 98px,147px 93px,88px 87px;
+  background-position:center;
+}
+#welcome {
+  color:var(--fg);width:100%;height:100%;max-width:none;max-height:none;overflow:auto;
+  border:0;padding:0;margin:0;
+  background:radial-gradient(ellipse 90% 50% at 50% 0,#202b4a,transparent),var(--bg);
+}
+#welcome::backdrop {background:var(--bg)}
+#welcome form {
+  width:min(100%,434px);min-height:100%;padding:20px 22px;display:flex;
+  flex-direction:column;justify-content:center;align-items:center;gap:12px;flex-wrap:nowrap;
+}
+#welcome form {margin:auto}
+#welcome .sky {
+  position:relative;width:100%;height:clamp(110px,23vh,208px);
+  display:grid;place-items:center;background:var(--glow),var(--dust);
+  background-size:100% 100%,116px 87px,143px 94px,101px 63px,170px 114px,93px 61px;
+}
+.sky:before,.sky:after {
+  content:"";position:absolute;inset:26% 6%;border:1px solid #ffe4a526;
+  border-radius:50%;transform:rotate(-17deg);
+}
+.sky:after {inset:10% 12%;transform:rotate(22deg);border-color:#dbe4ff14}
+.emblem {width:100%;height:100%;position:absolute;background:url(/logo.svg) center/auto 96% no-repeat;filter:drop-shadow(0 0 12px #fbc47244)}
+#welcome h1 {font-size:clamp(32px,10vw,42px);line-height:1.04;letter-spacing:-.045em}
+#welcome p {margin:0;color:#c1c6d6;text-wrap:pretty;line-height:1.45}
+#welcome form>p {text-align:center;max-width:320px;font-size:15px}
+#welcome section {
+  margin-top:12px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;
+  padding:22px;width:100%;border-radius:26px;border:1px solid #eef0ff21;
+  background:linear-gradient(135deg,#1d2232,#10131d);box-shadow:0 14px 48px #0003;
+}
+#welcome label {font-weight:700;font-size:19px;letter-spacing:-.02em}
+#welcome strong {font-weight:600;color:var(--acc)}
+#welcome input,#welcome button:not(#guest) {width:100%;min-height:50px;border-radius:15px}
+#welcome input {background:#0b0e18;padding:12px 14px}
+#welcome #bot {display:flex;align-items:center;justify-content:center;gap:8px;background:#648fff18;color:#cedfff;border:1px solid #87aff640}
+#welcome #guest {color:#ced1dc;background:none;border:0;min-height:46px}
+@media(max-height:700px),(max-width:350px){
+  #welcome form {padding:12px 16px;gap:8px}
+  #welcome .sky {height:100px}
+  #welcome section {padding:16px;gap:9px;margin-top:6px}
+  #welcome input,#welcome button:not(#guest) {min-height:44px}
+}
+@media(max-height:480px){#welcome .sky,#welcome h1,#welcome form>p {display:none}}

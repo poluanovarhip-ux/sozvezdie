@@ -1,0 +1,6 @@
+<resources>
+    <style name="PlannerTheme" parent="PlannerBase">
+        <item name="android:windowSplashScreenBackground">@color/night</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/star</item>
+    </style>
+</resources>

@@ -12,7 +12,7 @@ public class FocusAlarm extends BroadcastReceiver {
         manager.createNotificationChannel(new NotificationChannel("focus","Таймер фокуса",NotificationManager.IMPORTANCE_DEFAULT));
         PendingIntent open=PendingIntent.getActivity(context,0,new Intent(context,MainActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE);
-        manager.notify(1,new Notification.Builder(context,"focus").setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+        manager.notify(1,new Notification.Builder(context,"focus").setSmallIcon(R.drawable.star)
             .setContentTitle("Время вышло").setContentText("Отметь результат в Созвездии")
             .setContentIntent(open).setAutoCancel(true).build());
     }

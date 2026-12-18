@@ -59,8 +59,12 @@ public class MainActivity extends Activity {
                 try {
                     if (url.equals(HOME) && r.isForMainFrame())
                         return new WebResourceResponse("text/html","UTF-8",200,"OK",
-                            Collections.singletonMap("Content-Security-Policy","default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'"),
+                            Collections.singletonMap("Content-Security-Policy","default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'"),
                             getAssets().open("index.html"));
+                    if (!r.isForMainFrame() && url.equals(BASE+"/brand.css"))
+                        return new WebResourceResponse("text/css","UTF-8",getAssets().open("brand.css"));
+                    if (!r.isForMainFrame() && url.equals(BASE+"/logo.svg"))
+                        return new WebResourceResponse("image/svg+xml","UTF-8",getAssets().open("logo.svg"));
                     if (!r.isForMainFrame() && (url.equals(BASE+"/fflate.js") || url.equals(BASE+"/mobile.js")))
                         return new WebResourceResponse("application/javascript","UTF-8",getAssets().open(r.getUrl().getLastPathSegment()));
                 } catch(IOException ignored) {}

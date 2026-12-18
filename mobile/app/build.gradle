@@ -9,8 +9,8 @@ android {
         applicationId 'app.sozvezdie.mobile'
         minSdk 26
         targetSdk 36
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 2
+        versionName '0.2.0'
     }
     sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/web')
 }
@@ -22,6 +22,7 @@ tasks.register('bundlePlanner', Sync) {
         filter { line ->
             if (line.contains('https://telegram.org/js/')) return '<script src="/mobile.js"></script>'
             if (line.contains('https://fonts.googleapis.com')) return null
+            if (line.trim() == '</head>') return '<link rel="stylesheet" href="/brand.css"></head>'
             return line
         }
         filteringCharset = 'UTF-8'

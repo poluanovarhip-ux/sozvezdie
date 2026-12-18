@@ -54,26 +54,36 @@
   };
   document.addEventListener('DOMContentLoaded',()=>{
     dialog=document.createElement('dialog');
-    dialog.style.cssText='max-width:92vw;width:390px;max-height:94dvh;padding:24px;border:1px solid #494035;border-radius:26px;color:#f8f2e7;background:radial-gradient(ellipse at 50% 0%,#272942,#12141e 55%)';
+    dialog.id='welcome';
+    dialog.setAttribute('aria-labelledby','welcome-title');
     dialog.innerHTML=`
-      <style>dialog::backdrop{background:#080b13f7}dialog form{display:grid;gap:14px}dialog h1{font-size:30px;text-align:center;margin:0}dialog p{margin:0;color:#c5c6cf;line-height:1.45}dialog input{width:100%;min-width:0}dialog button{width:100%}</style>
       <form>
-        <svg viewBox="0 0 280 72" style="width:100%;max-height:12vh" aria-hidden="true">
-          <path d="M22 48L78 25L135 55L187 14L252 41" fill="none" stroke="#dac28a" opacity=".6"/>
-          <g fill="#ffe6aa"><circle cx="22" cy="48" r="2"/><circle cx="78" cy="25" r="4"/><circle cx="135" cy="55" r="5"/><circle cx="252" cy="41" r="3"/><path d="M187 0Q188 13 201 14Q188 15 187 28Q186 15 173 14Q186 13 187 0"/></g>
-        </svg>
-        <h1>Созвездие</h1>
-        <p>Расскажи о цели. ИИ-наставник разложит её на шаги и поможет выбрать дела на сегодня.</p>
-        <button type="button" id="bot" autofocus>Открыть Telegram</button>
-        <label for="code">Отправь <b>/android</b> боту <br>@sozvezdieap_bot и вставь код</label>
-        <input id="code" placeholder="Одноразовый код" maxlength="48" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-        <p role="alert" hidden style="color:#ffaaaa"></p>
-        <button class="pri">Войти</button>
-        <button type="button" id="guest" class="lnk">Продолжить без входа</button>
+        <div class="sky" aria-hidden="true"><div class="emblem"></div></div>
+        <h1 id="welcome-title">Созвездие</h1>
+        <p>Назови цель. ИИ-наставник разложит её на шаги и составит план на сегодня.</p>
+        <section>
+          <label for="code">Вход через Telegram</label>
+          <p>Отправь <strong>/android</strong> боту <strong>@sozvezdieap_bot</strong> и скопируй код.</p>
+          <button type="button" id="bot" autofocus>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.8 4.1 18.5 20c-.2 1.1-.9 1.3-1.8.8L10 15.9c-.5-.4-.4-.8 0-1.2l7.2-7c.5-.5.2-.6-.3-.3L7.2 13.6c-.5.3-1 .4-1.6.2L2 12.6c-1.3-.5-1.1-1.1-.1-1.5l18.3-7.9c1-.4 1.8-.1 1.6.9Z"/></svg>
+            Открыть бота
+          </button>
+          <input id="code" placeholder="Одноразовый код" aria-label="Одноразовый код" maxlength="48" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+          <p role="alert" hidden style="color:#ffaaaa"></p>
+          <button class="pri">Войти</button>
+        </section>
+        <button type="button" id="guest">Продолжить без входа</button>
       </form>`;
+    // Keep the decorative emblem separate from the live progress canvas.
+    const decorate=()=>{
+      const empty=document.querySelector('#app canvas#core');
+      if(empty && !preview && !total())empty.classList.add('first-light');
+    };
+    new MutationObserver(decorate).observe(document.getElementById('app'),{childList:true});
+    decorate();
     document.body.append(dialog);
     dialog.querySelector('#bot').onclick=()=>location.assign('https://t.me/sozvezdieap_bot');
-    dialog.querySelector('#guest').onclick=()=>dialog.close();
+    dialog.querySelector('#guest').onclick=()=>{localStorage.setItem('android-guest','1');dialog.close()};
     dialog.onclose=()=>localStorage.setItem('android-guest','1');
     dialog.querySelector('form').onsubmit=async event=>{
       event.preventDefault();
