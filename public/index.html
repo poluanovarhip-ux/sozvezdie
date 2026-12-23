@@ -817,7 +817,7 @@ function mentor(){
 // Navigation and transient UI. Saved tasks, finances and goals retain their existing formats.
 const areas=['Здоровье','Деньги и карьера','Знания и навыки','Дисциплина','Отношения'];
 let setup=0, interests=areasFromProfile(), goalFilter='active', goalId=null, stageIndex=null;
-let finance='home', metric='out', conversation=false, result=null, adjustId=null;
+let finance='home', metric='out', conversation=false, result=null, adjustId=null, reflectionDraft='';
 function areasFromProfile(){
  return areas.flatMap((name,i)=>Array.isArray(st.interests)&&st.interests.includes(name)?[i]:[])
 }
@@ -859,7 +859,7 @@ function onboarding(){
  if(setup===2)return `<section class="scene">${head}<h1>Расскажи о себе</h1>
  <label>Как к тебе обращаться?<input id="who" maxlength="30" value="${esc(st.name||'')}" placeholder="Твоё имя"></label>
  <label>Сколько времени в день можешь уделять цели?<select id="minutes">${[5,10,15,20,30,45,60,90,120].map(n=>`<option value="${n}" ${n===(st.minutes||20)?'selected':''}>${n} минут</option>`).join('')}</select></label>
- ${tg?.initData?`<button class="row" data-rem="${st.rem?.on?0:1}">Напоминания <span class="switch ${st.rem?.on?'on':''}"></span></button><span class="mute" id="remmsg">${esc(remMsg)}</span>`:android?'<p class="mute">Напоминания можно настроить в профиле в Telegram.</p>':''}
+ ${tg?.initData?`<button class="row" role="switch" aria-checked="${!!st.rem?.on}" data-rem="${st.rem?.on?0:1}">Напоминания <span class="switch ${st.rem?.on?'on':''}"></span></button><span class="mute" id="remmsg">${esc(remMsg)}</span>`:android?'<p class="mute">Напоминания можно настроить в профиле в Telegram.</p>':''}
  ${next('Далее')}</section>`;
  return `<section class="scene">${head}<div class="center">${star(true)}<h1>Давай поставим<br>первую цель</h1><p>${sample?'Я помогу сформулировать её и составить план.':'Запиши цель и первый шаг на сегодня.'}</p></div>
  ${sample?'<button class="pri" data-introgo>Поставить цель</button>':android?'<button class="pri" data-login>Войти для работы с ИИ</button>':''}
@@ -940,7 +940,7 @@ function outcome(){
  if(!result)return todayView();
  return `<div class="scene"><div class="center">${star()}<h1>Задача выполнена!</h1><p>${esc(result.title)}</p></div>
  <div class="stats"><div class="card"><strong>ϟ +${result.xp} XP</strong></div><div class="card"><strong>✦ +1 звезда</strong><small>${esc(SN[result.s]||'')}</small></div></div>
- <label>Что получилось?<textarea id="reflection" maxlength="500" rows="4" placeholder="Запиши результат или новую мысль"></textarea></label>
+ <label>Что получилось?<textarea id="reflection" maxlength="500" rows="4" placeholder="Запиши результат или новую мысль">${esc(reflectionDraft)}</textarea></label>
  <button class="pri bottom" data-reflect>Сохранить результат</button><button class="plain" data-route="today">Пропустить</button></div>`
 }
 const topics=[['chat','Обсудить цели и план'],['adjust','Скорректировать план'],['idea','Разобрать сложный вопрос'],['will','Получить мотивацию']];
@@ -996,7 +996,7 @@ function handleGuide(d){
  else if('finish' in d){
   const t=st.tasks.find(t=>t.id===timer?.id);
   if(!t||doneToday(t.id))return true;
-  result=toggleTask(t);timer=null;navigate('outcome')
+  reflectionDraft='';result=toggleTask(t);timer=null;navigate('outcome')
  }
  else if('reflect' in d){
   const item=all().find(t=>t.id===result.id&&t.finishedAt===result.finishedAt);if(item)item.reflection=document.getElementById('reflection').value.trim();
@@ -1061,6 +1061,16 @@ setInterval(()=>{const c=document.getElementById('clock');if(c&&timer){
 }},500);
 let chatDraft='',draftChat=null;
 function sizeComposer(t){if(!t)return;t.style.height='auto';t.style.height=Math.min(180,Math.max(76,t.scrollHeight+2))+'px'}
+// The native Telegram back button follows the same route as the on-screen arrow.
+function previousScreen(){
+ return document.querySelector('#app [data-prev], #app .topline [data-route]');
+}
+function telegramBack(){
+ const button=previousScreen();
+ if(button){button.click();return}
+ if(tab==='core'||tab==='grow'){navigate('me');render()}
+}
+if(tg?.initData)try{tg.BackButton?.onClick(telegramBack)}catch{}
 function render(){
  storeTimer();
  if(tab==='focus'&&!timer)tab='today';
@@ -1073,7 +1083,12 @@ function render(){
  document.getElementById('nav').innerHTML=[['today','Сегодня'],['goals','Цели'],['fin','Финансы'],['ai','Наставник'],['me','Профиль']].map(([k,n])=>`<button data-tab="${k}" ${k==({goal:'goals',manual:'goals',task:'today',grow:'me',core:'me'}[tab]||tab)?'aria-current="page"':''}>${ic(NAV[k])}<span>${n}</span></button>`).join('');
  document.getElementById('nav').style.display=(['intro','ready','focus','outcome'].includes(tab)||tab==='manual'&&!st.introDone)?'none':'';
  const field=document.getElementById('msg');if(field){field.value=chatDraft;sizeComposer(field);if(focused&&!field.disabled){field.focus({preventScroll:true});field.setSelectionRange(...selection)}}
- bindCanvas()}
+ bindCanvas();
+ if(tg?.initData)try{
+  if(previousScreen()||tab==='grow'||tab==='core')tg.BackButton?.show();
+  else tg.BackButton?.hide()
+ }catch{}
+}
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  if(android&&('login' in d||(!clientSession&&'intro' in d))){android.open();return}
  if(android&&'logout' in d){android.logout();return}
@@ -1182,6 +1197,7 @@ addEventListener('resize',draw);
 function keyboardLayout(){const v=window.visualViewport;const editing=document.activeElement?.matches('textarea,input:not([type=checkbox]):not([type=range]):not([type=button])');document.documentElement.classList.toggle('keyboard-open',!!(editing&&v&&innerHeight-v.height>120));}
 window.visualViewport?.addEventListener('resize',keyboardLayout);document.addEventListener('focusin',keyboardLayout);document.addEventListener('focusout',()=>setTimeout(keyboardLayout,100));
 document.addEventListener('input',e=>{
+ if(e.target.id==='reflection')reflectionDraft=e.target.value;
  if(e.target.id==='who')st.name=e.target.value;
  if(e.target.id==='minutes')st.minutes=+e.target.value;
 });

@@ -47,8 +47,6 @@
     },
     back(){
       if(dialog.open){dialog.close();return true}
-      const previous=document.querySelector('[data-prev],.topline [data-route]');
-      if(previous){previous.click();return true}
       if(tab==='today'||tab==='intro')return false;
       document.querySelector('[data-tab="today"]').click();
       return true;
@@ -76,6 +74,13 @@
         </section>
         <button type="button" id="guest">Продолжить без входа</button>
       </form>`;
+    // Keep the decorative emblem separate from the live progress canvas.
+    const decorate=()=>{
+      const empty=document.querySelector('#app canvas#core');
+      if(empty && !preview && !total())empty.classList.add('first-light');
+    };
+    new MutationObserver(decorate).observe(document.getElementById('app'),{childList:true});
+    decorate();
     document.body.append(dialog);
     dialog.querySelector('#bot').onclick=()=>location.assign('https://t.me/sozvezdieap_bot');
     dialog.querySelector('#guest').onclick=()=>{localStorage.setItem('android-guest','1');dialog.close()};
@@ -111,6 +116,6 @@
         error.textContent=e.message==='code'?'Код неверный или устарел. Отправь /android ещё раз.':'Не удалось подключиться. Проверь интернет и запроси новый код.';
       }finally{submit.disabled=false}
     };
-    
+    if(!account.session&&!localStorage.getItem('android-guest'))open();
   });
 })();
